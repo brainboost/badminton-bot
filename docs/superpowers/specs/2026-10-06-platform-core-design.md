@@ -1,0 +1,212 @@
+# Badminton Bot — Python Rewrite: Architecture & Platform Core Design
+
+Date: 2026-10-06
+Status: Draft, awaiting review
+
+## 1. Goal
+
+Replace the n8n Telegram bot (`F:\Projects\n8n\twoj_badminton_bot`, 15 workflows on a LAN server)
+with a Python bot running serverless on AWS, preserving existing behaviour.
+
+Drivers (in priority order):
+1. **Reliability** — the bot must run without home/LAN infrastructure.
+2. **Maintainability** — real code with tests and evals instead of exported n8n JSON.
+
+Learning new tech is explicitly *not* a goal: choose boring, cheap, few moving parts.
+
+Success criteria:
+- All existing commands behave as in n8n (see `use-cases.md` in the n8n project), plus the fixes listed in §9.
+- Runs at ~$0/month on AWS always-free tier + free third-party tiers.
+- Works when the LAN server is down.
+- Production cutover is reversible by re-pointing the Telegram webhook.
+
+## 2. Decomposition
+
+The rewrite is split into sub-projects, each with its own spec → plan → implementation cycle.
+This document fixes the cross-cutting decisions for all of them and details sub-project 1.
+
+| # | Sub-project | Scope |
+|---|---|---|
+| 1 | **Platform core** (this spec) | CDK stack, webhook → SQS → worker, storage, i18n, slash routing, `/start /help /register /unregister /show`, schedule cache refresh, data migration, cutover |
+| 2 | Reservations | `/book /list /delete /deleteall /play /noshow`, HITL confirmations |
+| 3 | NLU | voice transcription, text classifier (command vs talk), NLP command parser, NLU evals |
+| 4 | QA agent | RAG ingestion (contextual/semantic chunking), pgvector retrieval, web/wiki tools, chat memory, guardrails, QA evals |
+| 5 | Later | scheduled polls, availability notifications (`ideas.md`), post-play BLIK settlements |
+
+## 3. Cross-cutting decisions
+
+| Area | Decision | Rationale |
+|---|---|---|
+| Runtime topology | Webhook Lambda → SQS FIFO → worker Lambda; EventBridge Scheduler → refresh Lambda | Fast webhook ack; per-chat ordering; retries/DLQ; all within always-free |
+| IaC | AWS CDK (Python), stages `dev` and `prod` | Same as reference repo `brainboost/chatgpt-telegram-bot` |
+| Lambda | Python 3.13 runtime, zip + dependency layer, one package with three handlers | Code stays 3.13-compatible (local dev on 3.14) |
+| Secrets | SSM Parameter Store SecureString | Free (Secrets Manager costs $0.40/secret/month) |
+| Telegram | aiogram 3 used as typed Bot API client only (no dispatcher/polling) | Typed models, no framework magic |
+| Agent/LLM framework | Pydantic AI; `pydantic-evals` for evals | Provider-agnostic, structured output, built-in fallback |
+| LLM providers | `FallbackModel` chain: Gemini API (free tier) → Ollama Cloud → local Ollama via Cloudflare Tunnel; configured per task | Works without LAN; LAN used when available |
+| Embeddings | Pinned to **one** provider/model, no fallback | Vectors from different models are not interchangeable |
+| Relational store | Neon Postgres (free tier) + pgvector | Always-free, SQL from n8n ports nearly 1:1, one store for vectors |
+| Hot/ephemeral store | DynamoDB single table with TTL | Zero cold start, native TTL, always-free |
+| TwojTenis | Import `twojtenis_mcp` client (`F:\Projects\mcp\twojtenis_pl`) as a library dependency | No MCP process inside Lambda |
+| Rejected | OpenHands SDK, Qdrant, Secrets Manager, RDS, swappable storage backends | Don't serve reliability/maintainability, or cost money |
+
+## 4. Runtime architecture
+
+```
+Telegram ──POST──▶ webhook Lambda (Function URL)
+                     │ verify X-Telegram-Bot-Api-Secret-Token (else 401)
+                     │ callback_query → answerCallbackQuery immediately
+                     ▼
+                   SQS FIFO (MessageGroupId=chat_id, MessageDeduplicationId=update_id)
+                     │ maxReceiveCount=3 → DLQ (CloudWatch alarm → SNS email)
+                     ▼
+                   worker Lambda (batch size 1, timeout 5 min)
+                     ├─ Neon Postgres
+                     ├─ DynamoDB bot-state
+                     ├─ TwojTenis (library)
+                     └─ LLM providers (sub-projects 3/4)
+
+EventBridge Scheduler (*/20 07-21 Europe/Warsaw) ──▶ refresh Lambda ──▶ TwojTenis → club_schedules
+```
+
+Settings:
+- Worker timeout 5 min; SQS visibility timeout 30 min (≥ 6× function timeout).
+- Each LLM call has its own timeout (~90 s) so a hung provider falls through to the next one.
+- Worker sends the `typing` chat action every 4 s while processing.
+- Memory 512 MB. At an average of 30 s per message, the 400k GB-s free tier covers ~26k messages/month.
+- Cold start of 3–5 s after idle is accepted; no SnapStart/provisioned concurrency.
+- FIFO per-chat ordering means a second message from the same chat waits for the first. Intended: no confirm/cancel races.
+
+## 5. Code layout
+
+```
+src/badminton_bot/
+  handlers.py      # Lambda entrypoints: webhook(), worker(), refresh()
+  router.py        # Update → slash command | callback | text (NLU, sp3) | voice (sp3)
+  commands/        # one module per command: async run(ctx, arg) -> Reply
+  confirm.py       # HITL pending items, keyboards, execution on confirm (sp2; register uses it in sp1)
+  telegram.py      # aiogram Bot wrapper: send/edit, typing loop, answer_callback, message split
+  i18n.py          # t(key, lang, **fmt), fallback to en
+  locales/{en,pl,ru}.toml
+  db.py            # psycopg3 async → Neon pooled endpoint, plain parametrised SQL
+  state.py         # DynamoDB: dedup, pending confirmations, chat memory
+  twojtenis.py     # wraps twojtenis_mcp client; session reuse + re-login on expiry
+  schedule.py      # cache refresh: fetch 7 days → upsert club_schedules
+  dates.py         # date parsing for /show and others, Europe/Warsaw
+  config.py        # env + SSM params, loaded once per container
+migrations/001_init.sql
+scripts/migrate_from_n8n.py
+infra/             # CDK app
+tests/
+```
+
+Contracts:
+- `Ctx`: `chat_id, user_id, username, fullname, lang, user` (DB row) — same inputs as n8n sub-workflows.
+- `Reply`: `text` (Telegram HTML), optional inline `keyboard`. Texts > 4096 chars are split.
+- Commands depend only on `Ctx` plus injected `db`, `state`, `twojtenis` — unit-testable with fakes.
+
+## 6. Data model
+
+### 6.1 Neon Postgres (`migrations/001_init.sql`)
+
+Applied by a small script; no Alembic until a second migration is needed.
+
+| Table | Columns | Notes |
+|---|---|---|
+| `users` | `id BIGINT PK` (Telegram user id), `chat_id BIGINT UNIQUE`, `user_name`, `full_name`, `email NULL`, `password_enc NULL`, `session NULL`, `phone NULL`, `lang DEFAULT 'en'`, `created`, `updated` | Row created on first contact. Credential columns NULL until `/register`. `password_enc` = Fernet ciphertext (replaces plaintext `hash`). `phone` kept for future BLIK settlements. |
+| `club_schedules` | `club_id`, `sport_id`, `date`, `court`, `time_slot`, `is_available`, `updated`; UNIQUE(`club_id, sport_id, date, court, time_slot`) | `court_number` renamed `court` to match the workflows. `club_id='blonia_sport'`, `sport_id` 84 badminton / 70 tennis. |
+| `reservations` | `id PK`, `reservation_id UNIQUE` (TwojTenis id), `user_id FK users`, `club_id`, `sport_id`, `date`, `time_start`, `time_end`, `court`, `status`, `created`, `updated` | Used from sp2. |
+| `match_registrations` | `id PK`, `reservation_id FK reservations(id) ON DELETE CASCADE`, `player_id FK users`, `status` (`confirmed`/`cancelled`), `registered_at`; UNIQUE(`reservation_id, player_id`) | Shape derived from Play/Noshow SQL. Used from sp2. |
+| `kb_chunks` | `id`, `source`, `chunk`, `context`, `embedding vector(N)`, HNSW index | Created in sp4 migration. |
+
+The n8n `translations` table is replaced by TOML files in the repo.
+The live n8n schema differs from `database/schema.sql`; the migration script reads the real LAN columns.
+
+### 6.2 DynamoDB table `bot-state`
+
+Keys `pk` (S), `sk` (S); TTL attribute `expires_at` (epoch seconds); on-demand capacity.
+
+| Item | pk / sk | TTL | Purpose |
+|---|---|---|---|
+| Update dedup | `upd#<update_id>` / `-` | 24 h | Conditional put; skip if it exists |
+| Pending confirmation | `conf#<uuid>` / `-`; attrs `chat_id, user_id, lang, command, payload, message_id` | 15 min | HITL and `/show` disambiguation |
+| Chat memory | `mem#<chat_id>` / `<iso ts>`; attrs `role, content` | 7 days | QA agent, last N turns (sp4) |
+
+- TTL deletion is lazy (up to ~48 h), so reads also check `expires_at > now`.
+- Confirm/cancel uses `DeleteItem` with `ReturnValues=ALL_OLD`: atomic and single-use, so a double tap cannot execute twice. The callback must come from the same `user_id` that created the item.
+
+## 7. Flows (sub-project 1)
+
+### 7.1 Worker
+1. Conditional put of the dedup item. If it already exists, ack and stop.
+2. Upsert the `users` row (id, chat_id, names). Lang = `users.lang`, else Telegram `language_code` if in {en, pl, ru}, else `en`.
+3. Start the typing loop.
+4. Route:
+   - `/cmd args` → `commands[cmd].run(ctx, args)`; unknown → `unknown_command` + `/help` hint.
+   - callback `confirm:<id>` / `cancel:<id>` / `show:<id>:<choice>` → `confirm.py`.
+   - free text / voice → until sp3: short hint pointing to `/help`.
+5. Send the reply.
+
+### 7.2 Commands in scope
+- `/start` — welcome text.
+- `/help` — command list in user's language.
+- `/register <email> <password>`:
+  1. Delete the user's message immediately (it contains the password).
+  2. Reply with a RODO (GDPR) notice: what is stored (email, encrypted password, TwojTenis session), the purpose (court bookings only), how to erase it (`/unregister`). Inline confirm/cancel.
+  3. On confirm: TwojTenis `login`; on success store `email`, `password_enc`, `session`; reply success. On failure: reply `register_failed`, store nothing.
+- `/unregister` — set `email`, `password_enc`, `session` to NULL; reply confirmation.
+- `/show [date]` — reads `club_schedules` only (never live). Accepts `DD.MM`, `DD.MM.YYYY`, today/tomorrow words in EN/PL/RU, weekday names; Europe/Warsaw. Ambiguous input → inline keyboard backed by a pending item. Footer shows the last cache update time.
+- Registration is optional. Only `book, list, delete, deleteall` (sp2) require credentials; otherwise they reply `register_required`.
+
+### 7.3 Schedule refresh
+- Logs in with a **dedicated service account** (SSM), not a member's credentials. (n8n used the oldest `users` row.)
+- Fetches tomorrow..+7 days, 3 s pause between days (as in n8n). Upserts per day with `INSERT ... ON CONFLICT DO UPDATE`. Deletes rows with `date < today`.
+- Schedule: every 20 min, 07:00–21:00 Europe/Warsaw (as in n8n).
+
+### 7.4 TwojTenis session handling
+Every TwojTenis call goes through `twojtenis.py`. On an auth error it re-logs in with the decrypted credentials, persists the new session, and retries once. If that fails: reply `twojtenis_auth_failed` asking to `/register` again.
+
+## 8. Error handling
+
+| Failure | Behaviour |
+|---|---|
+| Exception in worker | Structured JSON log with `update_id`, `chat_id`; reply `generic_error` in user language; **ack** the message (no retry, so side effects are never repeated) |
+| Transient infra error (Neon connect, DynamoDB throttle) before any side effect | Raise → SQS retry (max 3) → DLQ |
+| Duplicate delivery | Dedup item skips it |
+| TwojTenis auth expired | Re-login once (§7.4) |
+| TwojTenis down / 5xx | `twojtenis_unavailable` reply; bulk operations report per-slot results |
+| LLM error/timeout | Next provider in `FallbackModel`; all failed → `llm_unavailable`; slash commands keep working |
+| Refresh failure | Lambda async retry ×2; stale cache acceptable, visible via footer timestamp |
+| Telegram 429 | Honour `retry_after` once |
+| DLQ not empty | CloudWatch alarm → SNS email |
+
+Rule: a side-effecting step never retries automatically. Idempotency comes only from dedup and single-use confirmations.
+
+## 9. Fixes over n8n included in this rewrite
+- SQL injection: n8n interpolated user input into SQL (`'{{ $json.arg1 }}'`). All SQL is parametrised.
+- Plaintext TwojTenis password → Fernet-encrypted, key in SSM.
+- Session expiry handled (§7.4).
+- `/register` message containing the password is deleted.
+- Background refresh no longer uses a member's credentials.
+- Missing translation keys caught by a test (all keys in all languages, same placeholders).
+- Right to erasure via `/unregister`.
+
+## 10. Testing and evals
+
+Tooling: `pytest`, `pytest-asyncio`, `ruff`, `ty`.
+
+- **Unit (default run):** commands with `FakeDb`/`FakeState`/`FakeTwojTenis`; router parsing; table-driven date parsing (EN/PL/RU words, DST edges); i18n key and placeholder parity; confirmation single-use/expiry/wrong-user; schedule transform from a captured real `get_club_schedule` response.
+- **Integration (`-m integration`, opt-in):** Postgres via `testcontainers` (pgvector image) with real migrations; DynamoDB via `moto`; end-to-end handler test: Telegram update JSON → `worker()` → captured Bot API calls.
+- **Live TwojTenis:** manual smoke test on the dev account only.
+- **Evals (sp3/sp4):** `pydantic-evals` datasets ported from n8n `evals.md` and `use-cases.md`, run per provider in the fallback chain; manual, not in CI.
+
+## 11. Deployment and cutover
+
+- GitHub Actions: on PR → ruff + unit tests; on push to `main` → deploy `dev`; on tag `v*` → deploy `prod`. AWS access via OIDC role.
+- Each stage has its own bot token: `dev` uses a separate dev bot.
+- `setWebhook` (with secret token) runs as a post-deploy step.
+- Migration script `scripts/migrate_from_n8n.py`: LAN Postgres → Neon for `users` (password encrypted on the fly), `reservations`, `match_registrations`; exports `translations` to TOML. Has `--dry-run`, prints row counts.
+- Cutover: migrate, deploy prod, `setWebhook` to the prod Function URL, disable the n8n Telegram trigger. Rollback: `setWebhook` back to n8n.
+
+## 12. Out of scope for sub-project 1
+Booking commands and HITL execution beyond `/register` (sp2), NLU and voice (sp3), QA agent and RAG (sp4), polls, notifications and BLIK (sp5).
