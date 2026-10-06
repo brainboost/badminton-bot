@@ -1,0 +1,15 @@
+[project]
+name = "badminton-bot"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [{ name = "Dis Isok (agent)", email = "isokdis@gmail.com" }]
+requires-python = ">=3.13"
+dependencies = []
+
+[project.scripts]
+badminton-bot = "badminton_bot:main"
+
+[build-system]
+requires = ["uv_build>=0.12.5,<0.13.0"]
+build-backend = "uv_build"

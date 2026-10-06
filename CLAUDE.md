@@ -1,0 +1,56 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Status
+
+Greenfield Python rewrite. Only the `uv init --package` skeleton exists (`src/badminton_bot/__init__.py` with a stub `main()`, no dependencies, no tests). Goal: one Telegram bot combining the **QA chatbot** (badminton knowledge assistant with RAG) and the **court reservation assistant** (TwojTenis.pl bookings at Błonia Sport, Kraków), replacing the n8n implementation.
+
+## Commands
+
+Package manager is `uv` (build backend `uv_build`, Python pinned to 3.14 in `.python-version`, `requires-python >=3.13`).
+
+```sh
+uv sync                      # create .venv and install deps
+uv run badminton-bot         # entry point -> badminton_bot:main
+uv add <pkg>                 # add runtime dependency
+uv add --dev <pkg>           # add dev dependency (pytest, ruff, ...)
+```
+
+No lint/test tooling configured yet. When added, update this section (e.g. `uv run pytest tests/test_x.py::test_name`, `uv run ruff check`).
+
+## Reference implementation (n8n)
+
+Source of truth for behaviour: `F:\Projects\n8n\twoj_badminton_bot`. Read before porting a feature:
+- `CLAUDE.md` there — architecture, DB schema, MCP tool table, LLM config (partly outdated: predates Play/Noshow/HITL).
+- `workflows/*.json` — exported n8n workflows; the actual logic lives in Code nodes (JS) and Postgres nodes (SQL) inside them.
+- `specs/` — `hitl-confirmation-flow.md` (implemented), `unfinished-features.md` (open bugs/gaps), `bugfix_1.md`.
+- `ideas.md` — backlog (scheduled polls, availability notifications).
+- `use-cases.md`, `evals.md` — expected conversations and QA eval cases; good test fixtures.
+- `database/schema.sql` — **incomplete**: workflows also use `pending_confirmations` and `match_registrations` tables, not in the schema file. Derive their shape from the SQL in the workflow JSON.
+
+### Behaviour to preserve
+
+**Message routing** (`Assistant agent` + `Command Parser` workflows):
+1. Voice message → transcribe → treat as text.
+2. Text starting with `/` → parse command + args → dispatch.
+3. Otherwise LLM text classifier: `command` vs `regular talk`.
+   - `command` → LLM NLP parser with structured output `{command, arg1, confidence}` → dispatch.
+   - `regular talk` → guardrails → QA agent (tools: Qdrant badminton knowledge base, Tavily search, Wikipedia, calculator; Postgres chat memory).
+
+**Commands**: `start, help, show, book, list, delete, deleteall, register, play, noshow`. In n8n each is a sub-workflow taking `{chat_id, user_id, username, fullname, lang, command, arg1}` and returning `{chat_id, message}` (Telegram HTML). `book` arg1 is a JSON array of `{court, date, time_start, time_end, ...}`.
+
+**HITL confirmation**: state-changing commands (book, delete, deleteall, play, register) don't execute immediately. They store a row in `pending_confirmations`, send an inline keyboard with `callback_data` `confirm:<id>` / `cancel:<id>`; the `Confirmation Handler` executes on callback and must call `answerCallbackQuery`.
+
+**TwojTenis integration**: via the `twojtenis_mcp` MCP server tools — `login`, `get_club_schedule` (date `DD.MM.YYYY`), `put_reservation`, `put_bulk_reservation` (prefer over looping), `get_reservations`, `delete_reservation`, `delete_all_reservations`. Session token from `login` is stored in `users.session` at `/register` and reused; session-expiry refresh was never implemented.
+
+**Availability cache**: scheduled job (cron `*/20 7-21 * * *`) fetches next 7 days (starting tomorrow) of schedules and upserts 30-min slots into `club_schedules` (`club_id='blonia_sport'`, `sport_id` 84 = badminton, 70 = tennis). `/show` reads from this cache, not live.
+
+**i18n**: EN/PL/RU. All user-facing text comes from `translations(key, lang, text)` with fallback to `en`. Texts contain real newlines, not `\n` escapes.
+
+**Timezone**: Europe/Warsaw for all date handling.
+
+### Known gaps carried over from n8n
+- `users.hash` stores the TwojTenis password in plain text.
+- No session-expiry handling.
+- List Bookings lacks player count; Delete lacks registered-players warning; Noshow has missing translation keys (see `specs/unfinished-features.md`).
