@@ -1,0 +1,2348 @@
+{
+ "success": true,
+ "message": "schedule fetched",
+ "data": {
+  "club_id": "958662f0-0bd2-4fdc-8bef-bb2d69761adb",
+  "date": "2026-10-08",
+  "availability": [
+   {
+    "location_id": "8b23bc3b-14c4-4855-ac8d-a5db4f0d6c4b",
+    "location_name": "Badminton 1",
+    "sport": "badminton",
+    "slots": [
+     {
+      "start": "07:00",
+      "end": "07:30",
+      "available": false
+     },
+     {
+      "start": "07:30",
+      "end": "08:00",
+      "available": false
+     },
+     {
+      "start": "08:00",
+      "end": "08:30",
+      "available": false
+     },
+     {
+      "start": "08:30",
+      "end": "09:00",
+      "available": false
+     },
+     {
+      "start": "09:00",
+      "end": "09:30",
+      "available": false
+     },
+     {
+      "start": "09:30",
+      "end": "10:00",
+      "available": false
+     },
+     {
+      "start": "10:00",
+      "end": "10:30",
+      "available": true
+     },
+     {
+      "start": "10:30",
+      "end": "11:00",
+      "available": true
+     },
+     {
+      "start": "11:00",
+      "end": "11:30",
+      "available": true
+     },
+     {
+      "start": "11:30",
+      "end": "12:00",
+      "available": true
+     },
+     {
+      "start": "12:00",
+      "end": "12:30",
+      "available": true
+     },
+     {
+      "start": "12:30",
+      "end": "13:00",
+      "available": true
+     },
+     {
+      "start": "13:00",
+      "end": "13:30",
+      "available": true
+     },
+     {
+      "start": "13:30",
+      "end": "14:00",
+      "available": true
+     },
+     {
+      "start": "14:00",
+      "end": "14:30",
+      "available": true
+     },
+     {
+      "start": "14:30",
+      "end": "15:00",
+      "available": true
+     },
+     {
+      "start": "15:00",
+      "end": "15:30",
+      "available": true
+     },
+     {
+      "start": "15:30",
+      "end": "16:00",
+      "available": true
+     },
+     {
+      "start": "16:00",
+      "end": "16:30",
+      "available": true
+     },
+     {
+      "start": "16:30",
+      "end": "17:00",
+      "available": true
+     },
+     {
+      "start": "17:00",
+      "end": "17:30",
+      "available": false
+     },
+     {
+      "start": "17:30",
+      "end": "18:00",
+      "available": false
+     },
+     {
+      "start": "18:00",
+      "end": "18:30",
+      "available": false
+     },
+     {
+      "start": "18:30",
+      "end": "19:00",
+      "available": false
+     },
+     {
+      "start": "19:00",
+      "end": "19:30",
+      "available": false
+     },
+     {
+      "start": "19:30",
+      "end": "20:00",
+      "available": false
+     },
+     {
+      "start": "20:00",
+      "end": "20:30",
+      "available": false
+     },
+     {
+      "start": "20:30",
+      "end": "21:00",
+      "available": false
+     },
+     {
+      "start": "21:00",
+      "end": "21:30",
+      "available": false
+     },
+     {
+      "start": "21:30",
+      "end": "22:00",
+      "available": false
+     },
+     {
+      "start": "22:00",
+      "end": "22:30",
+      "available": true
+     },
+     {
+      "start": "22:30",
+      "end": "23:00",
+      "available": true
+     }
+    ]
+   },
+   {
+    "location_id": "3931aabd-fcd3-417a-b809-20ef872cf465",
+    "location_name": "Badminton 2",
+    "sport": "badminton",
+    "slots": [
+     {
+      "start": "07:00",
+      "end": "07:30",
+      "available": true
+     },
+     {
+      "start": "07:30",
+      "end": "08:00",
+      "available": true
+     },
+     {
+      "start": "08:00",
+      "end": "08:30",
+      "available": true
+     },
+     {
+      "start": "08:30",
+      "end": "09:00",
+      "available": true
+     },
+     {
+      "start": "09:00",
+      "end": "09:30",
+      "available": false
+     },
+     {
+      "start": "09:30",
+      "end": "10:00",
+      "available": false
+     },
+     {
+      "start": "10:00",
+      "end": "10:30",
+      "available": true
+     },
+     {
+      "start": "10:30",
+      "end": "11:00",
+      "available": true
+     },
+     {
+      "start": "11:00",
+      "end": "11:30",
+      "available": true
+     },
+     {
+      "start": "11:30",
+      "end": "12:00",
+      "available": true
+     },
+     {
+      "start": "12:00",
+      "end": "12:30",
+      "available": true
+     },
+     {
+      "start": "12:30",
+      "end": "13:00",
+      "available": true
+     },
+     {
+      "start": "13:00",
+      "end": "13:30",
+      "available": true
+     },
+     {
+      "start": "13:30",
+      "end": "14:00",
+      "available": true
+     },
+     {
+      "start": "14:00",
+      "end": "14:30",
+      "available": true
+     },
+     {
+      "start": "14:30",
+      "end": "15:00",
+      "available": true
+     },
+     {
+      "start": "15:00",
+      "end": "15:30",
+      "available": false
+     },
+     {
+      "start": "15:30",
+      "end": "16:00",
+      "available": false
+     },
+     {
+      "start": "16:00",
+      "end": "16:30",
+      "available": false
+     },
+     {
+      "start": "16:30",
+      "end": "17:00",
+      "available": false
+     },
+     {
+      "start": "17:00",
+      "end": "17:30",
+      "available": true
+     },
+     {
+      "start": "17:30",
+      "end": "18:00",
+      "available": true
+     },
+     {
+      "start": "18:00",
+      "end": "18:30",
+      "available": false
+     },
+     {
+      "start": "18:30",
+      "end": "19:00",
+      "available": false
+     },
+     {
+      "start": "19:00",
+      "end": "19:30",
+      "available": false
+     },
+     {
+      "start": "19:30",
+      "end": "20:00",
+      "available": false
+     },
+     {
+      "start": "20:00",
+      "end": "20:30",
+      "available": false
+     },
+     {
+      "start": "20:30",
+      "end": "21:00",
+      "available": false
+     },
+     {
+      "start": "21:00",
+      "end": "21:30",
+      "available": false
+     },
+     {
+      "start": "21:30",
+      "end": "22:00",
+      "available": false
+     },
+     {
+      "start": "22:00",
+      "end": "22:30",
+      "available": true
+     },
+     {
+      "start": "22:30",
+      "end": "23:00",
+      "available": true
+     }
+    ]
+   },
+   {
+    "location_id": "63df7128-1e7d-449e-b81f-b14e0d865f56",
+    "location_name": "Badminton 3",
+    "sport": "badminton",
+    "slots": [
+     {
+      "start": "07:00",
+      "end": "07:30",
+      "available": false
+     },
+     {
+      "start": "07:30",
+      "end": "08:00",
+      "available": false
+     },
+     {
+      "start": "08:00",
+      "end": "08:30",
+      "available": false
+     },
+     {
+      "start": "08:30",
+      "end": "09:00",
+      "available": false
+     },
+     {
+      "start": "09:00",
+      "end": "09:30",
+      "available": false
+     },
+     {
+      "start": "09:30",
+      "end": "10:00",
+      "available": false
+     },
+     {
+      "start": "10:00",
+      "end": "10:30",
+      "available": true
+     },
+     {
+      "start": "10:30",
+      "end": "11:00",
+      "available": true
+     },
+     {
+      "start": "11:00",
+      "end": "11:30",
+      "available": true
+     },
+     {
+      "start": "11:30",
+      "end": "12:00",
+      "available": true
+     },
+     {
+      "start": "12:00",
+      "end": "12:30",
+      "available": true
+     },
+     {
+      "start": "12:30",
+      "end": "13:00",
+      "available": true
+     },
+     {
+      "start": "13:00",
+      "end": "13:30",
+      "available": true
+     },
+     {
+      "start": "13:30",
+      "end": "14:00",
+      "available": true
+     },
+     {
+      "start": "14:00",
+      "end": "14:30",
+      "available": true
+     },
+     {
+      "start": "14:30",
+      "end": "15:00",
+      "available": true
+     },
+     {
+      "start": "15:00",
+      "end": "15:30",
+      "available": true
+     },
+     {
+      "start": "15:30",
+      "end": "16:00",
+      "available": true
+     },
+     {
+      "start": "16:00",
+      "end": "16:30",
+      "available": false
+     },
+     {
+      "start": "16:30",
+      "end": "17:00",
+      "available": false
+     },
+     {
+      "start": "17:00",
+      "end": "17:30",
+      "available": false
+     },
+     {
+      "start": "17:30",
+      "end": "18:00",
+      "available": false
+     },
+     {
+      "start": "18:00",
+      "end": "18:30",
+      "available": false
+     },
+     {
+      "start": "18:30",
+      "end": "19:00",
+      "available": false
+     },
+     {
+      "start": "19:00",
+      "end": "19:30",
+      "available": false
+     },
+     {
+      "start": "19:30",
+      "end": "20:00",
+      "available": false
+     },
+     {
+      "start": "20:00",
+      "end": "20:30",
+      "available": false
+     },
+     {
+      "start": "20:30",
+      "end": "21:00",
+      "available": false
+     },
+     {
+      "start": "21:00",
+      "end": "21:30",
+      "available": false
+     },
+     {
+      "start": "21:30",
+      "end": "22:00",
+      "available": false
+     },
+     {
+      "start": "22:00",
+      "end": "22:30",
+      "available": false
+     },
+     {
+      "start": "22:30",
+      "end": "23:00",
+      "available": false
+     }
+    ]
+   },
+   {
+    "location_id": "771f1a0f-b818-4fcd-8939-31e8330f5822",
+    "location_name": "Badminton 4",
+    "sport": "badminton",
+    "slots": [
+     {
+      "start": "07:00",
+      "end": "07:30",
+      "available": true
+     },
+     {
+      "start": "07:30",
+      "end": "08:00",
+      "available": true
+     },
+     {
+      "start": "08:00",
+      "end": "08:30",
+      "available": true
+     },
+     {
+      "start": "08:30",
+      "end": "09:00",
+      "available": false
+     },
+     {
+      "start": "09:00",
+      "end": "09:30",
+      "available": false
+     },
+     {
+      "start": "09:30",
+      "end": "10:00",
+      "available": true
+     },
+     {
+      "start": "10:00",
+      "end": "10:30",
+      "available": true
+     },
+     {
+      "start": "10:30",
+      "end": "11:00",
+      "available": true
+     },
+     {
+      "start": "11:00",
+      "end": "11:30",
+      "available": true
+     },
+     {
+      "start": "11:30",
+      "end": "12:00",
+      "available": true
+     },
+     {
+      "start": "12:00",
+      "end": "12:30",
+      "available": true
+     },
+     {
+      "start": "12:30",
+      "end": "13:00",
+      "available": true
+     },
+     {
+      "start": "13:00",
+      "end": "13:30",
+      "available": true
+     },
+     {
+      "start": "13:30",
+      "end": "14:00",
+      "available": true
+     },
+     {
+      "start": "14:00",
+      "end": "14:30",
+      "available": true
+     },
+     {
+      "start": "14:30",
+      "end": "15:00",
+      "available": true
+     },
+     {
+      "start": "15:00",
+      "end": "15:30",
+      "available": true
+     },
+     {
+      "start": "15:30",
+      "end": "16:00",
+      "available": true
+     },
+     {
+      "start": "16:00",
+      "end": "16:30",
+      "available": false
+     },
+     {
+      "start": "16:30",
+      "end": "17:00",
+      "available": false
+     },
+     {
+      "start": "17:00",
+      "end": "17:30",
+      "available": false
+     },
+     {
+      "start": "17:30",
+      "end": "18:00",
+      "available": false
+     },
+     {
+      "start": "18:00",
+      "end": "18:30",
+      "available": false
+     },
+     {
+      "start": "18:30",
+      "end": "19:00",
+      "available": false
+     },
+     {
+      "start": "19:00",
+      "end": "19:30",
+      "available": false
+     },
+     {
+      "start": "19:30",
+      "end": "20:00",
+      "available": false
+     },
+     {
+      "start": "20:00",
+      "end": "20:30",
+      "available": false
+     },
+     {
+      "start": "20:30",
+      "end": "21:00",
+      "available": false
+     },
+     {
+      "start": "21:00",
+      "end": "21:30",
+      "available": false
+     },
+     {
+      "start": "21:30",
+      "end": "22:00",
+      "available": false
+     },
+     {
+      "start": "22:00",
+      "end": "22:30",
+      "available": false
+     },
+     {
+      "start": "22:30",
+      "end": "23:00",
+      "available": false
+     }
+    ]
+   },
+   {
+    "location_id": "ef363b54-9569-49f0-8376-f2d140bb950d",
+    "location_name": "Boisko 90m x 45m",
+    "sport": "football",
+    "slots": [
+     {
+      "start": "07:00",
+      "end": "07:30",
+      "available": true
+     },
+     {
+      "start": "07:30",
+      "end": "08:00",
+      "available": true
+     },
+     {
+      "start": "08:00",
+      "end": "08:30",
+      "available": true
+     },
+     {
+      "start": "08:30",
+      "end": "09:00",
+      "available": true
+     },
+     {
+      "start": "09:00",
+      "end": "09:30",
+      "available": true
+     },
+     {
+      "start": "09:30",
+      "end": "10:00",
+      "available": true
+     },
+     {
+      "start": "10:00",
+      "end": "10:30",
+      "available": true
+     },
+     {
+      "start": "10:30",
+      "end": "11:00",
+      "available": true
+     },
+     {
+      "start": "11:00",
+      "end": "11:30",
+      "available": true
+     },
+     {
+      "start": "11:30",
+      "end": "12:00",
+      "available": true
+     },
+     {
+      "start": "12:00",
+      "end": "12:30",
+      "available": true
+     },
+     {
+      "start": "12:30",
+      "end": "13:00",
+      "available": true
+     },
+     {
+      "start": "13:00",
+      "end": "13:30",
+      "available": true
+     },
+     {
+      "start": "13:30",
+      "end": "14:00",
+      "available": true
+     },
+     {
+      "start": "14:00",
+      "end": "14:30",
+      "available": true
+     },
+     {
+      "start": "14:30",
+      "end": "15:00",
+      "available": true
+     },
+     {
+      "start": "15:00",
+      "end": "15:30",
+      "available": true
+     },
+     {
+      "start": "15:30",
+      "end": "16:00",
+      "available": true
+     },
+     {
+      "start": "16:00",
+      "end": "16:30",
+      "available": true
+     },
+     {
+      "start": "16:30",
+      "end": "17:00",
+      "available": true
+     },
+     {
+      "start": "17:00",
+      "end": "17:30",
+      "available": false
+     },
+     {
+      "start": "17:30",
+      "end": "18:00",
+      "available": false
+     },
+     {
+      "start": "18:00",
+      "end": "18:30",
+      "available": false
+     },
+     {
+      "start": "18:30",
+      "end": "19:00",
+      "available": false
+     },
+     {
+      "start": "19:00",
+      "end": "19:30",
+      "available": false
+     },
+     {
+      "start": "19:30",
+      "end": "20:00",
+      "available": false
+     },
+     {
+      "start": "20:00",
+      "end": "20:30",
+      "available": true
+     },
+     {
+      "start": "20:30",
+      "end": "21:00",
+      "available": false
+     },
+     {
+      "start": "21:00",
+      "end": "21:30",
+      "available": false
+     },
+     {
+      "start": "21:30",
+      "end": "22:00",
+      "available": false
+     },
+     {
+      "start": "22:00",
+      "end": "22:30",
+      "available": true
+     },
+     {
+      "start": "22:30",
+      "end": "23:00",
+      "available": true
+     }
+    ]
+   },
+   {
+    "location_id": "1ca31b9b-e029-47fe-a2c8-568fbadc83c8",
+    "location_name": "Padel 1",
+    "sport": "padel",
+    "slots": [
+     {
+      "start": "07:00",
+      "end": "07:30",
+      "available": true
+     },
+     {
+      "start": "07:30",
+      "end": "08:00",
+      "available": true
+     },
+     {
+      "start": "08:00",
+      "end": "08:30",
+      "available": false
+     },
+     {
+      "start": "08:30",
+      "end": "09:00",
+      "available": false
+     },
+     {
+      "start": "09:00",
+      "end": "09:30",
+      "available": false
+     },
+     {
+      "start": "09:30",
+      "end": "10:00",
+      "available": false
+     },
+     {
+      "start": "10:00",
+      "end": "10:30",
+      "available": false
+     },
+     {
+      "start": "10:30",
+      "end": "11:00",
+      "available": false
+     },
+     {
+      "start": "11:00",
+      "end": "11:30",
+      "available": true
+     },
+     {
+      "start": "11:30",
+      "end": "12:00",
+      "available": true
+     },
+     {
+      "start": "12:00",
+      "end": "12:30",
+      "available": true
+     },
+     {
+      "start": "12:30",
+      "end": "13:00",
+      "available": true
+     },
+     {
+      "start": "13:00",
+      "end": "13:30",
+      "available": true
+     },
+     {
+      "start": "13:30",
+      "end": "14:00",
+      "available": true
+     },
+     {
+      "start": "14:00",
+      "end": "14:30",
+      "available": false
+     },
+     {
+      "start": "14:30",
+      "end": "15:00",
+      "available": false
+     },
+     {
+      "start": "15:00",
+      "end": "15:30",
+      "available": false
+     },
+     {
+      "start": "15:30",
+      "end": "16:00",
+      "available": true
+     },
+     {
+      "start": "16:00",
+      "end": "16:30",
+      "available": true
+     },
+     {
+      "start": "16:30",
+      "end": "17:00",
+      "available": true
+     },
+     {
+      "start": "17:00",
+      "end": "17:30",
+      "available": false
+     },
+     {
+      "start": "17:30",
+      "end": "18:00",
+      "available": false
+     },
+     {
+      "start": "18:00",
+      "end": "18:30",
+      "available": false
+     },
+     {
+      "start": "18:30",
+      "end": "19:00",
+      "available": false
+     },
+     {
+      "start": "19:00",
+      "end": "19:30",
+      "available": true
+     },
+     {
+      "start": "19:30",
+      "end": "20:00",
+      "available": true
+     },
+     {
+      "start": "20:00",
+      "end": "20:30",
+      "available": true
+     },
+     {
+      "start": "20:30",
+      "end": "21:00",
+      "available": true
+     },
+     {
+      "start": "21:00",
+      "end": "21:30",
+      "available": false
+     },
+     {
+      "start": "21:30",
+      "end": "22:00",
+      "available": false
+     },
+     {
+      "start": "22:00",
+      "end": "22:30",
+      "available": true
+     },
+     {
+      "start": "22:30",
+      "end": "23:00",
+      "available": true
+     }
+    ]
+   },
+   {
+    "location_id": "d32be548-efa4-4c19-a84e-cd3b1d61c859",
+    "location_name": "Padel 2",
+    "sport": "padel",
+    "slots": [
+     {
+      "start": "07:00",
+      "end": "07:30",
+      "available": true
+     },
+     {
+      "start": "07:30",
+      "end": "08:00",
+      "available": true
+     },
+     {
+      "start": "08:00",
+      "end": "08:30",
+      "available": true
+     },
+     {
+      "start": "08:30",
+      "end": "09:00",
+      "available": true
+     },
+     {
+      "start": "09:00",
+      "end": "09:30",
+      "available": true
+     },
+     {
+      "start": "09:30",
+      "end": "10:00",
+      "available": false
+     },
+     {
+      "start": "10:00",
+      "end": "10:30",
+      "available": false
+     },
+     {
+      "start": "10:30",
+      "end": "11:00",
+      "available": false
+     },
+     {
+      "start": "11:00",
+      "end": "11:30",
+      "available": false
+     },
+     {
+      "start": "11:30",
+      "end": "12:00",
+      "available": true
+     },
+     {
+      "start": "12:00",
+      "end": "12:30",
+      "available": true
+     },
+     {
+      "start": "12:30",
+      "end": "13:00",
+      "available": true
+     },
+     {
+      "start": "13:00",
+      "end": "13:30",
+      "available": true
+     },
+     {
+      "start": "13:30",
+      "end": "14:00",
+      "available": true
+     },
+     {
+      "start": "14:00",
+      "end": "14:30",
+      "available": true
+     },
+     {
+      "start": "14:30",
+      "end": "15:00",
+      "available": true
+     },
+     {
+      "start": "15:00",
+      "end": "15:30",
+      "available": true
+     },
+     {
+      "start": "15:30",
+      "end": "16:00",
+      "available": true
+     },
+     {
+      "start": "16:00",
+      "end": "16:30",
+      "available": false
+     },
+     {
+      "start": "16:30",
+      "end": "17:00",
+      "available": false
+     },
+     {
+      "start": "17:00",
+      "end": "17:30",
+      "available": false
+     },
+     {
+      "start": "17:30",
+      "end": "18:00",
+      "available": false
+     },
+     {
+      "start": "18:00",
+      "end": "18:30",
+      "available": false
+     },
+     {
+      "start": "18:30",
+      "end": "19:00",
+      "available": false
+     },
+     {
+      "start": "19:00",
+      "end": "19:30",
+      "available": false
+     },
+     {
+      "start": "19:30",
+      "end": "20:00",
+      "available": false
+     },
+     {
+      "start": "20:00",
+      "end": "20:30",
+      "available": true
+     },
+     {
+      "start": "20:30",
+      "end": "21:00",
+      "available": false
+     },
+     {
+      "start": "21:00",
+      "end": "21:30",
+      "available": false
+     },
+     {
+      "start": "21:30",
+      "end": "22:00",
+      "available": false
+     },
+     {
+      "start": "22:00",
+      "end": "22:30",
+      "available": false
+     },
+     {
+      "start": "22:30",
+      "end": "23:00",
+      "available": false
+     }
+    ]
+   },
+   {
+    "location_id": "87e90409-1633-4aa0-bf1e-36cd9ffb142f",
+    "location_name": "Padel 3",
+    "sport": "padel",
+    "slots": [
+     {
+      "start": "07:00",
+      "end": "07:30",
+      "available": true
+     },
+     {
+      "start": "07:30",
+      "end": "08:00",
+      "available": true
+     },
+     {
+      "start": "08:00",
+      "end": "08:30",
+      "available": true
+     },
+     {
+      "start": "08:30",
+      "end": "09:00",
+      "available": true
+     },
+     {
+      "start": "09:00",
+      "end": "09:30",
+      "available": true
+     },
+     {
+      "start": "09:30",
+      "end": "10:00",
+      "available": true
+     },
+     {
+      "start": "10:00",
+      "end": "10:30",
+      "available": true
+     },
+     {
+      "start": "10:30",
+      "end": "11:00",
+      "available": true
+     },
+     {
+      "start": "11:00",
+      "end": "11:30",
+      "available": true
+     },
+     {
+      "start": "11:30",
+      "end": "12:00",
+      "available": true
+     },
+     {
+      "start": "12:00",
+      "end": "12:30",
+      "available": true
+     },
+     {
+      "start": "12:30",
+      "end": "13:00",
+      "available": true
+     },
+     {
+      "start": "13:00",
+      "end": "13:30",
+      "available": true
+     },
+     {
+      "start": "13:30",
+      "end": "14:00",
+      "available": true
+     },
+     {
+      "start": "14:00",
+      "end": "14:30",
+      "available": true
+     },
+     {
+      "start": "14:30",
+      "end": "15:00",
+      "available": true
+     },
+     {
+      "start": "15:00",
+      "end": "15:30",
+      "available": true
+     },
+     {
+      "start": "15:30",
+      "end": "16:00",
+      "available": true
+     },
+     {
+      "start": "16:00",
+      "end": "16:30",
+      "available": true
+     },
+     {
+      "start": "16:30",
+      "end": "17:00",
+      "available": true
+     },
+     {
+      "start": "17:00",
+      "end": "17:30",
+      "available": true
+     },
+     {
+      "start": "17:30",
+      "end": "18:00",
+      "available": true
+     },
+     {
+      "start": "18:00",
+      "end": "18:30",
+      "available": true
+     },
+     {
+      "start": "18:30",
+      "end": "19:00",
+      "available": true
+     },
+     {
+      "start": "19:00",
+      "end": "19:30",
+      "available": true
+     },
+     {
+      "start": "19:30",
+      "end": "20:00",
+      "available": true
+     },
+     {
+      "start": "20:00",
+      "end": "20:30",
+      "available": true
+     },
+     {
+      "start": "20:30",
+      "end": "21:00",
+      "available": true
+     },
+     {
+      "start": "21:00",
+      "end": "21:30",
+      "available": false
+     },
+     {
+      "start": "21:30",
+      "end": "22:00",
+      "available": false
+     },
+     {
+      "start": "22:00",
+      "end": "22:30",
+      "available": true
+     },
+     {
+      "start": "22:30",
+      "end": "23:00",
+      "available": true
+     }
+    ]
+   },
+   {
+    "location_id": "8537209c-7d6f-4ba3-870c-d2334596eb05",
+    "location_name": "Padel 4",
+    "sport": "padel",
+    "slots": [
+     {
+      "start": "07:00",
+      "end": "07:30",
+      "available": true
+     },
+     {
+      "start": "07:30",
+      "end": "08:00",
+      "available": true
+     },
+     {
+      "start": "08:00",
+      "end": "08:30",
+      "available": true
+     },
+     {
+      "start": "08:30",
+      "end": "09:00",
+      "available": true
+     },
+     {
+      "start": "09:00",
+      "end": "09:30",
+      "available": false
+     },
+     {
+      "start": "09:30",
+      "end": "10:00",
+      "available": false
+     },
+     {
+      "start": "10:00",
+      "end": "10:30",
+      "available": false
+     },
+     {
+      "start": "10:30",
+      "end": "11:00",
+      "available": true
+     },
+     {
+      "start": "11:00",
+      "end": "11:30",
+      "available": true
+     },
+     {
+      "start": "11:30",
+      "end": "12:00",
+      "available": true
+     },
+     {
+      "start": "12:00",
+      "end": "12:30",
+      "available": true
+     },
+     {
+      "start": "12:30",
+      "end": "13:00",
+      "available": true
+     },
+     {
+      "start": "13:00",
+      "end": "13:30",
+      "available": true
+     },
+     {
+      "start": "13:30",
+      "end": "14:00",
+      "available": true
+     },
+     {
+      "start": "14:00",
+      "end": "14:30",
+      "available": true
+     },
+     {
+      "start": "14:30",
+      "end": "15:00",
+      "available": true
+     },
+     {
+      "start": "15:00",
+      "end": "15:30",
+      "available": true
+     },
+     {
+      "start": "15:30",
+      "end": "16:00",
+      "available": true
+     },
+     {
+      "start": "16:00",
+      "end": "16:30",
+      "available": true
+     },
+     {
+      "start": "16:30",
+      "end": "17:00",
+      "available": true
+     },
+     {
+      "start": "17:00",
+      "end": "17:30",
+      "available": false
+     },
+     {
+      "start": "17:30",
+      "end": "18:00",
+      "available": false
+     },
+     {
+      "start": "18:00",
+      "end": "18:30",
+      "available": false
+     },
+     {
+      "start": "18:30",
+      "end": "19:00",
+      "available": false
+     },
+     {
+      "start": "19:00",
+      "end": "19:30",
+      "available": false
+     },
+     {
+      "start": "19:30",
+      "end": "20:00",
+      "available": false
+     },
+     {
+      "start": "20:00",
+      "end": "20:30",
+      "available": false
+     },
+     {
+      "start": "20:30",
+      "end": "21:00",
+      "available": false
+     },
+     {
+      "start": "21:00",
+      "end": "21:30",
+      "available": false
+     },
+     {
+      "start": "21:30",
+      "end": "22:00",
+      "available": false
+     },
+     {
+      "start": "22:00",
+      "end": "22:30",
+      "available": false
+     },
+     {
+      "start": "22:30",
+      "end": "23:00",
+      "available": false
+     }
+    ]
+   },
+   {
+    "location_id": "f629f2d9-01fe-4a61-b736-493203ed5bfe",
+    "location_name": "Tenis 1",
+    "sport": "tennis",
+    "slots": [
+     {
+      "start": "07:00",
+      "end": "07:30",
+      "available": true
+     },
+     {
+      "start": "07:30",
+      "end": "08:00",
+      "available": true
+     },
+     {
+      "start": "08:00",
+      "end": "08:30",
+      "available": false
+     },
+     {
+      "start": "08:30",
+      "end": "09:00",
+      "available": false
+     },
+     {
+      "start": "09:00",
+      "end": "09:30",
+      "available": false
+     },
+     {
+      "start": "09:30",
+      "end": "10:00",
+      "available": false
+     },
+     {
+      "start": "10:00",
+      "end": "10:30",
+      "available": false
+     },
+     {
+      "start": "10:30",
+      "end": "11:00",
+      "available": false
+     },
+     {
+      "start": "11:00",
+      "end": "11:30",
+      "available": false
+     },
+     {
+      "start": "11:30",
+      "end": "12:00",
+      "available": false
+     },
+     {
+      "start": "12:00",
+      "end": "12:30",
+      "available": true
+     },
+     {
+      "start": "12:30",
+      "end": "13:00",
+      "available": true
+     },
+     {
+      "start": "13:00",
+      "end": "13:30",
+      "available": false
+     },
+     {
+      "start": "13:30",
+      "end": "14:00",
+      "available": false
+     },
+     {
+      "start": "14:00",
+      "end": "14:30",
+      "available": false
+     },
+     {
+      "start": "14:30",
+      "end": "15:00",
+      "available": false
+     },
+     {
+      "start": "15:00",
+      "end": "15:30",
+      "available": false
+     },
+     {
+      "start": "15:30",
+      "end": "16:00",
+      "available": false
+     },
+     {
+      "start": "16:00",
+      "end": "16:30",
+      "available": false
+     },
+     {
+      "start": "16:30",
+      "end": "17:00",
+      "available": false
+     },
+     {
+      "start": "17:00",
+      "end": "17:30",
+      "available": false
+     },
+     {
+      "start": "17:30",
+      "end": "18:00",
+      "available": false
+     },
+     {
+      "start": "18:00",
+      "end": "18:30",
+      "available": false
+     },
+     {
+      "start": "18:30",
+      "end": "19:00",
+      "available": false
+     },
+     {
+      "start": "19:00",
+      "end": "19:30",
+      "available": false
+     },
+     {
+      "start": "19:30",
+      "end": "20:00",
+      "available": false
+     },
+     {
+      "start": "20:00",
+      "end": "20:30",
+      "available": false
+     },
+     {
+      "start": "20:30",
+      "end": "21:00",
+      "available": false
+     },
+     {
+      "start": "21:00",
+      "end": "21:30",
+      "available": false
+     },
+     {
+      "start": "21:30",
+      "end": "22:00",
+      "available": true
+     },
+     {
+      "start": "22:00",
+      "end": "22:30",
+      "available": true
+     },
+     {
+      "start": "22:30",
+      "end": "23:00",
+      "available": true
+     }
+    ]
+   },
+   {
+    "location_id": "10813d74-a6d7-43f5-9b96-5116d2907021",
+    "location_name": "Tenis 2",
+    "sport": "tennis",
+    "slots": [
+     {
+      "start": "07:00",
+      "end": "07:30",
+      "available": true
+     },
+     {
+      "start": "07:30",
+      "end": "08:00",
+      "available": true
+     },
+     {
+      "start": "08:00",
+      "end": "08:30",
+      "available": true
+     },
+     {
+      "start": "08:30",
+      "end": "09:00",
+      "available": false
+     },
+     {
+      "start": "09:00",
+      "end": "09:30",
+      "available": false
+     },
+     {
+      "start": "09:30",
+      "end": "10:00",
+      "available": false
+     },
+     {
+      "start": "10:00",
+      "end": "10:30",
+      "available": false
+     },
+     {
+      "start": "10:30",
+      "end": "11:00",
+      "available": false
+     },
+     {
+      "start": "11:00",
+      "end": "11:30",
+      "available": false
+     },
+     {
+      "start": "11:30",
+      "end": "12:00",
+      "available": false
+     },
+     {
+      "start": "12:00",
+      "end": "12:30",
+      "available": false
+     },
+     {
+      "start": "12:30",
+      "end": "13:00",
+      "available": false
+     },
+     {
+      "start": "13:00",
+      "end": "13:30",
+      "available": false
+     },
+     {
+      "start": "13:30",
+      "end": "14:00",
+      "available": false
+     },
+     {
+      "start": "14:00",
+      "end": "14:30",
+      "available": false
+     },
+     {
+      "start": "14:30",
+      "end": "15:00",
+      "available": false
+     },
+     {
+      "start": "15:00",
+      "end": "15:30",
+      "available": true
+     },
+     {
+      "start": "15:30",
+      "end": "16:00",
+      "available": true
+     },
+     {
+      "start": "16:00",
+      "end": "16:30",
+      "available": false
+     },
+     {
+      "start": "16:30",
+      "end": "17:00",
+      "available": false
+     },
+     {
+      "start": "17:00",
+      "end": "17:30",
+      "available": false
+     },
+     {
+      "start": "17:30",
+      "end": "18:00",
+      "available": false
+     },
+     {
+      "start": "18:00",
+      "end": "18:30",
+      "available": false
+     },
+     {
+      "start": "18:30",
+      "end": "19:00",
+      "available": false
+     },
+     {
+      "start": "19:00",
+      "end": "19:30",
+      "available": false
+     },
+     {
+      "start": "19:30",
+      "end": "20:00",
+      "available": false
+     },
+     {
+      "start": "20:00",
+      "end": "20:30",
+      "available": false
+     },
+     {
+      "start": "20:30",
+      "end": "21:00",
+      "available": false
+     },
+     {
+      "start": "21:00",
+      "end": "21:30",
+      "available": false
+     },
+     {
+      "start": "21:30",
+      "end": "22:00",
+      "available": true
+     },
+     {
+      "start": "22:00",
+      "end": "22:30",
+      "available": true
+     },
+     {
+      "start": "22:30",
+      "end": "23:00",
+      "available": true
+     }
+    ]
+   },
+   {
+    "location_id": "9a0d7b06-2fe2-415d-b32a-d5c9bb6c0958",
+    "location_name": "Tenis 3",
+    "sport": "tennis",
+    "slots": [
+     {
+      "start": "07:00",
+      "end": "07:30",
+      "available": false
+     },
+     {
+      "start": "07:30",
+      "end": "08:00",
+      "available": false
+     },
+     {
+      "start": "08:00",
+      "end": "08:30",
+      "available": true
+     },
+     {
+      "start": "08:30",
+      "end": "09:00",
+      "available": false
+     },
+     {
+      "start": "09:00",
+      "end": "09:30",
+      "available": false
+     },
+     {
+      "start": "09:30",
+      "end": "10:00",
+      "available": false
+     },
+     {
+      "start": "10:00",
+      "end": "10:30",
+      "available": true
+     },
+     {
+      "start": "10:30",
+      "end": "11:00",
+      "available": true
+     },
+     {
+      "start": "11:00",
+      "end": "11:30",
+      "available": true
+     },
+     {
+      "start": "11:30",
+      "end": "12:00",
+      "available": true
+     },
+     {
+      "start": "12:00",
+      "end": "12:30",
+      "available": true
+     },
+     {
+      "start": "12:30",
+      "end": "13:00",
+      "available": true
+     },
+     {
+      "start": "13:00",
+      "end": "13:30",
+      "available": true
+     },
+     {
+      "start": "13:30",
+      "end": "14:00",
+      "available": true
+     },
+     {
+      "start": "14:00",
+      "end": "14:30",
+      "available": false
+     },
+     {
+      "start": "14:30",
+      "end": "15:00",
+      "available": false
+     },
+     {
+      "start": "15:00",
+      "end": "15:30",
+      "available": false
+     },
+     {
+      "start": "15:30",
+      "end": "16:00",
+      "available": false
+     },
+     {
+      "start": "16:00",
+      "end": "16:30",
+      "available": false
+     },
+     {
+      "start": "16:30",
+      "end": "17:00",
+      "available": false
+     },
+     {
+      "start": "17:00",
+      "end": "17:30",
+      "available": false
+     },
+     {
+      "start": "17:30",
+      "end": "18:00",
+      "available": false
+     },
+     {
+      "start": "18:00",
+      "end": "18:30",
+      "available": false
+     },
+     {
+      "start": "18:30",
+      "end": "19:00",
+      "available": false
+     },
+     {
+      "start": "19:00",
+      "end": "19:30",
+      "available": false
+     },
+     {
+      "start": "19:30",
+      "end": "20:00",
+      "available": false
+     },
+     {
+      "start": "20:00",
+      "end": "20:30",
+      "available": false
+     },
+     {
+      "start": "20:30",
+      "end": "21:00",
+      "available": false
+     },
+     {
+      "start": "21:00",
+      "end": "21:30",
+      "available": false
+     },
+     {
+      "start": "21:30",
+      "end": "22:00",
+      "available": false
+     },
+     {
+      "start": "22:00",
+      "end": "22:30",
+      "available": true
+     },
+     {
+      "start": "22:30",
+      "end": "23:00",
+      "available": true
+     }
+    ]
+   },
+   {
+    "location_id": "141eaa68-b92b-4034-9694-1c5640ef1beb",
+    "location_name": "Tenis 4",
+    "sport": "tennis",
+    "slots": [
+     {
+      "start": "07:00",
+      "end": "07:30",
+      "available": true
+     },
+     {
+      "start": "07:30",
+      "end": "08:00",
+      "available": true
+     },
+     {
+      "start": "08:00",
+      "end": "08:30",
+      "available": true
+     },
+     {
+      "start": "08:30",
+      "end": "09:00",
+      "available": true
+     },
+     {
+      "start": "09:00",
+      "end": "09:30",
+      "available": false
+     },
+     {
+      "start": "09:30",
+      "end": "10:00",
+      "available": false
+     },
+     {
+      "start": "10:00",
+      "end": "10:30",
+      "available": false
+     },
+     {
+      "start": "10:30",
+      "end": "11:00",
+      "available": false
+     },
+     {
+      "start": "11:00",
+      "end": "11:30",
+      "available": false
+     },
+     {
+      "start": "11:30",
+      "end": "12:00",
+      "available": false
+     },
+     {
+      "start": "12:00",
+      "end": "12:30",
+      "available": false
+     },
+     {
+      "start": "12:30",
+      "end": "13:00",
+      "available": false
+     },
+     {
+      "start": "13:00",
+      "end": "13:30",
+      "available": true
+     },
+     {
+      "start": "13:30",
+      "end": "14:00",
+      "available": true
+     },
+     {
+      "start": "14:00",
+      "end": "14:30",
+      "available": true
+     },
+     {
+      "start": "14:30",
+      "end": "15:00",
+      "available": true
+     },
+     {
+      "start": "15:00",
+      "end": "15:30",
+      "available": false
+     },
+     {
+      "start": "15:30",
+      "end": "16:00",
+      "available": false
+     },
+     {
+      "start": "16:00",
+      "end": "16:30",
+      "available": false
+     },
+     {
+      "start": "16:30",
+      "end": "17:00",
+      "available": false
+     },
+     {
+      "start": "17:00",
+      "end": "17:30",
+      "available": false
+     },
+     {
+      "start": "17:30",
+      "end": "18:00",
+      "available": false
+     },
+     {
+      "start": "18:00",
+      "end": "18:30",
+      "available": false
+     },
+     {
+      "start": "18:30",
+      "end": "19:00",
+      "available": false
+     },
+     {
+      "start": "19:00",
+      "end": "19:30",
+      "available": false
+     },
+     {
+      "start": "19:30",
+      "end": "20:00",
+      "available": false
+     },
+     {
+      "start": "20:00",
+      "end": "20:30",
+      "available": false
+     },
+     {
+      "start": "20:30",
+      "end": "21:00",
+      "available": false
+     },
+     {
+      "start": "21:00",
+      "end": "21:30",
+      "available": false
+     },
+     {
+      "start": "21:30",
+      "end": "22:00",
+      "available": false
+     },
+     {
+      "start": "22:00",
+      "end": "22:30",
+      "available": true
+     },
+     {
+      "start": "22:30",
+      "end": "23:00",
+      "available": true
+     }
+    ]
+   },
+   {
+    "location_id": "118fd869-4748-49fc-be79-33070c070d7d",
+    "location_name": "Tenis 5",
+    "sport": "tennis",
+    "slots": [
+     {
+      "start": "07:00",
+      "end": "07:30",
+      "available": true
+     },
+     {
+      "start": "07:30",
+      "end": "08:00",
+      "available": false
+     },
+     {
+      "start": "08:00",
+      "end": "08:30",
+      "available": false
+     },
+     {
+      "start": "08:30",
+      "end": "09:00",
+      "available": true
+     },
+     {
+      "start": "09:00",
+      "end": "09:30",
+      "available": false
+     },
+     {
+      "start": "09:30",
+      "end": "10:00",
+      "available": false
+     },
+     {
+      "start": "10:00",
+      "end": "10:30",
+      "available": true
+     },
+     {
+      "start": "10:30",
+      "end": "11:00",
+      "available": true
+     },
+     {
+      "start": "11:00",
+      "end": "11:30",
+      "available": true
+     },
+     {
+      "start": "11:30",
+      "end": "12:00",
+      "available": true
+     },
+     {
+      "start": "12:00",
+      "end": "12:30",
+      "available": false
+     },
+     {
+      "start": "12:30",
+      "end": "13:00",
+      "available": false
+     },
+     {
+      "start": "13:00",
+      "end": "13:30",
+      "available": false
+     },
+     {
+      "start": "13:30",
+      "end": "14:00",
+      "available": false
+     },
+     {
+      "start": "14:00",
+      "end": "14:30",
+      "available": false
+     },
+     {
+      "start": "14:30",
+      "end": "15:00",
+      "available": false
+     },
+     {
+      "start": "15:00",
+      "end": "15:30",
+      "available": false
+     },
+     {
+      "start": "15:30",
+      "end": "16:00",
+      "available": true
+     },
+     {
+      "start": "16:00",
+      "end": "16:30",
+      "available": false
+     },
+     {
+      "start": "16:30",
+      "end": "17:00",
+      "available": false
+     },
+     {
+      "start": "17:00",
+      "end": "17:30",
+      "available": false
+     },
+     {
+      "start": "17:30",
+      "end": "18:00",
+      "available": false
+     },
+     {
+      "start": "18:00",
+      "end": "18:30",
+      "available": false
+     },
+     {
+      "start": "18:30",
+      "end": "19:00",
+      "available": false
+     },
+     {
+      "start": "19:00",
+      "end": "19:30",
+      "available": false
+     },
+     {
+      "start": "19:30",
+      "end": "20:00",
+      "available": false
+     },
+     {
+      "start": "20:00",
+      "end": "20:30",
+      "available": false
+     },
+     {
+      "start": "20:30",
+      "end": "21:00",
+      "available": false
+     },
+     {
+      "start": "21:00",
+      "end": "21:30",
+      "available": false
+     },
+     {
+      "start": "21:30",
+      "end": "22:00",
+      "available": false
+     },
+     {
+      "start": "22:00",
+      "end": "22:30",
+      "available": true
+     },
+     {
+      "start": "22:30",
+      "end": "23:00",
+      "available": true
+     }
+    ]
+   }
+  ]
+ }
+}

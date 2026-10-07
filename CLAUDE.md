@@ -42,15 +42,15 @@ Source of truth for behaviour: `F:\Projects\n8n\twoj_badminton_bot`. Read before
 
 **HITL confirmation**: state-changing commands (book, delete, deleteall, play, register) don't execute immediately. They store a row in `pending_confirmations`, send an inline keyboard with `callback_data` `confirm:<id>` / `cancel:<id>`; the `Confirmation Handler` executes on callback and must call `answerCallbackQuery`.
 
-**TwojTenis integration**: via the `twojtenis_mcp` MCP server tools — `login`, `get_club_schedule` (date `DD.MM.YYYY`), `put_reservation`, `put_bulk_reservation` (prefer over looping), `get_reservations`, `delete_reservation`, `delete_all_reservations`. Session token from `login` is stored in `users.session` at `/register` and reused; session-expiry refresh was never implemented.
+**TwojTenis integration (n8n, outdated)**: n8n calls old `twojtenis_mcp` tools (`login`, `blonia_sport`, `sport_id` 84/70) that no longer match the live API. Don't port its auth or ids. The rewrite uses the current API: club UUIDs (Błonia Sport `958662f0-0bd2-4fdc-8bef-bb2d69761adb`), courts as `location_id`/`location_name`, public schedule (no auth), and Auth0 access tokens the user obtains in their own browser (no refresh tokens). See `docs/superpowers/specs/2026-10-06-platform-core-design.md` and `docs/superpowers/research/2026-10-07-twojtenis-auth0.md`. The live site is the source of truth; `twojtenis_mcp` can lag.
 
-**Availability cache**: scheduled job (cron `*/20 7-21 * * *`) fetches next 7 days (starting tomorrow) of schedules and upserts 30-min slots into `club_schedules` (`club_id='blonia_sport'`, `sport_id` 84 = badminton, 70 = tennis). `/show` reads from this cache, not live.
+**Availability cache**: scheduled job (cron `*/20 7-21 * * *`, Europe/Warsaw) fetches next 7 days (starting tomorrow) and upserts 30-min slots into `club_schedules`. `/show` reads from this cache, not live.
 
 **i18n**: EN/PL/RU. All user-facing text comes from `translations(key, lang, text)` with fallback to `en`. Texts contain real newlines, not `\n` escapes.
 
 **Timezone**: Europe/Warsaw for all date handling.
 
 ### Known gaps carried over from n8n
-- `users.hash` stores the TwojTenis password in plain text.
-- No session-expiry handling.
+- `users.hash` stores the TwojTenis password in plain text (rewrite stores no password).
+- No session-expiry handling (rewrite: re-run `/register` when the 24 h token expires).
 - List Bookings lacks player count; Delete lacks registered-players warning; Noshow has missing translation keys (see `specs/unfinished-features.md`).
