@@ -38,7 +38,7 @@ This document fixes the cross-cutting decisions for all of them and details sub-
 |---|---|---|
 | Runtime topology | Webhook Lambda → SQS FIFO → worker Lambda; EventBridge Scheduler → refresh Lambda | Fast webhook ack; per-chat ordering; retries/DLQ; all within always-free |
 | IaC | AWS CDK (Python), single stage `prod` (`dev` added later for experiments) | Same as reference repo `brainboost/chatgpt-telegram-bot` |
-| Lambda | Python 3.13 runtime, zip + dependency layer, one package with three handlers | Code stays 3.13-compatible (local dev on 3.14) |
+| Lambda | Python 3.13 runtime, one zip asset (dependencies + package; boto3 comes from the runtime), three handlers | Code stays 3.13-compatible (local dev on 3.14) |
 | Secrets | SSM Parameter Store SecureString | Free (Secrets Manager costs $0.40/secret/month) |
 | Telegram | aiogram 3 used as typed Bot API client only (no dispatcher/polling) | Typed models, no framework magic |
 | Agent/LLM framework | Pydantic AI; `pydantic-evals` for evals | Provider-agnostic, structured output, built-in fallback |
@@ -84,7 +84,8 @@ src/badminton_bot/
   handlers.py      # Lambda entrypoints: webhook(), worker(), refresh()
   router.py        # Update → slash command | callback | text (NLU, sp3) | voice (sp3)
   commands/        # one module per command: async run(ctx, arg) -> Reply
-  confirm.py       # HITL pending items, keyboards, execution on confirm (sp2; register uses it in sp1)
+  context.py       # Ctx and Reply dataclasses
+  confirm.py       # HITL confirm/cancel execution (sp2)
   telegram.py      # aiogram Bot wrapper: send/edit, typing loop, answer_callback, message split
   i18n.py          # t(key, lang, **fmt), fallback to en
   locales/{en,pl,ru}.toml
@@ -124,7 +125,7 @@ The live n8n schema differs from `database/schema.sql`; the migration script rea
 
 ### 6.2 DynamoDB table `bot-state`
 
-Keys `pk` (S), `sk` (S); TTL attribute `expires_at` (epoch seconds); on-demand capacity.
+Keys `pk` (S), `sk` (S); TTL attribute `expires_at` (epoch seconds); provisioned 5 RCU / 5 WCU (inside the always-free 25/25).
 
 | Item | pk / sk | TTL | Purpose |
 |---|---|---|---|
@@ -163,7 +164,7 @@ Keys `pk` (S), `sk` (S); TTL attribute `expires_at` (epoch seconds); on-demand c
 
 ### 7.3 Schedule refresh
 - The schedule API is public: no account, no token.
-- Fetches tomorrow..+7 days for Błonia Sport, 3 s pause between days (as in n8n). Stores every court the API returns (badminton, tennis, padel, …). Upserts per day with `INSERT ... ON CONFLICT DO UPDATE`. Deletes rows with `date < today`.
+- Fetches today..+7 days (8 days; n8n skipped today, which left `/show` for today a day stale) for Błonia Sport, 3 s pause between days (as in n8n). Stores every court the API returns (badminton, tennis, padel, …). Upserts per day with `INSERT ... ON CONFLICT DO UPDATE`. Deletes rows with `date < today`.
 - Schedule: every 20 min, 07:00–21:00 Europe/Warsaw (as in n8n).
 
 ### 7.4 TwojTenis token handling
@@ -199,7 +200,7 @@ Rule: a side-effecting step never retries automatically. Idempotency comes only 
 Tooling: `pytest`, `pytest-asyncio`, `ruff`, `ty`.
 
 - **Unit (default run):** commands with `FakeDb`/`FakeState`/`FakeTwojTenis`; router parsing; table-driven date parsing (EN/PL/RU words, DST edges); i18n key and placeholder parity; confirmation single-use/expiry/wrong-user; schedule transform from a captured real `get_club_schedule` response.
-- **Integration (`-m integration`, opt-in):** Postgres via `testcontainers` (pgvector image) with real migrations; DynamoDB via `moto`; end-to-end handler test: Telegram update JSON → `worker()` → captured Bot API calls.
+- **Integration (`-m integration`, opt-in):** Postgres via `TEST_DATABASE_URL` (a Neon branch; each run creates and drops its own schema) with real migrations; DynamoDB via `moto`; end-to-end handler test: Telegram update JSON → `worker()` → captured Bot API calls.
 - **Live TwojTenis:** `tests/fixtures/` holds a captured real `get_club_schedule` response; manual smoke test of `/register` with the owner's account.
 - **Evals (sp3/sp4):** `pydantic-evals` datasets ported from n8n `evals.md` and `use-cases.md`, run per provider in the fallback chain; manual, not in CI.
 
@@ -209,7 +210,7 @@ Tooling: `pytest`, `pytest-asyncio`, `ruff`, `ty`.
 - One stage (`prod`), one bot (the existing one). A `dev` stage with its own bot is added later, when needed for experiments.
 - Pre-cutover verification is unit/integration tests plus a deployed stack with the webhook still on n8n; the switch itself is the `setWebhook` call.
 - `setWebhook` (with secret token) runs as a post-deploy step.
-- Migration script `scripts/migrate_from_n8n.py`: LAN Postgres → Neon for `users` (no credentials: `email`/`hash`/`session` are dropped; old-API sessions are useless), `reservations`, `match_registrations`; exports `translations` to `scripts/n8n_translations.toml` for porting texts in sp2+. Has `--dry-run`, prints row counts. Old reservations get the new club UUID and `sport='badminton'`; `location_id` stays NULL. Every user runs `/register` once after cutover.
+- Migration script `scripts/migrate_from_n8n.py`: LAN Postgres → Neon for `users` (no credentials: `email`/`hash`/`session` are dropped; old-API sessions are useless), `reservations`, `match_registrations`; exports `translations` to `scripts/n8n_translations.json` for porting texts in sp2+. Has `--dry-run`, prints row counts. Old reservations get the new club UUID and `sport='badminton'`; `location_id` stays NULL. Every user runs `/register` once after cutover.
 - Cutover: migrate, deploy prod, `setWebhook` to the prod Function URL, disable the n8n Telegram trigger. Rollback: `setWebhook` back to n8n.
 
 ## 12. Out of scope for sub-project 1
