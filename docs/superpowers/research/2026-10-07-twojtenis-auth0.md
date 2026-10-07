@@ -67,3 +67,11 @@ Remaining experiment (the user runs it, so the bot never sees their credentials)
 4. Device flow or ROPC: **disabled** (403 `unauthorized_client`). Ask TwojTenis to enable device flow for this client; that would be the clean bot UX.
 
 If no refresh token is issued, the alternatives are a headless-browser login (rejected) or asking TwojTenis for an API client or device flow.
+
+## Verified 2026-10-07: no refresh token
+
+Real run of the copy-back flow (user already had an Auth0 session):
+- `/authorize` with our PKCE challenge and `scope=openid profile email offline_access` redirected silently (no login form) to `https://app.twojtenis.pl/?code=…&state=…`.
+- `POST /oauth/token` `grant_type=authorization_code` from the `app.twojtenis.pl` origin → **200**, `access_token`, `id_token`, `scope: "openid profile email offline_access"`, `expires_in: 86400`. **No `refresh_token`**, even though `offline_access` is echoed in the scope (the API has offline access off, or the SPA client has rotation off).
+
+Consequence: the bot can hold a user token for at most 24 h. Re-auth = the same link again; while the user's Auth0 SSO session lives it is one tap (silent redirect) + paste, otherwise a full login. A server cannot renew silently (`prompt=none` needs the browser's Auth0 cookie).
