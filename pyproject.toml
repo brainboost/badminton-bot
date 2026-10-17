@@ -1,15 +1,51 @@
 [project]
 name = "badminton-bot"
 version = "0.1.0"
-description = "Add your description here"
+description = "Telegram bot for the Błonia Sport badminton group"
 readme = "README.md"
 authors = [{ name = "Dis Isok (agent)", email = "isokdis@gmail.com" }]
 requires-python = ">=3.13"
-dependencies = []
-
-[project.scripts]
-badminton-bot = "badminton_bot:main"
+dependencies = [
+    "aiogram>=3.31.0",
+    "boto3>=1.43.114",
+    "httpx>=0.28.1",
+    "psycopg[binary]>=3.3.6",
+    "twojtenis-mcp",
+    "tzdata>=2026.5",
+]
 
 [build-system]
 requires = ["uv_build>=0.12.5,<0.13.0"]
 build-backend = "uv_build"
+
+[tool.uv.sources]
+twojtenis-mcp = { git = "https://github.com/brainboost/mcp_twojtenis_pl", rev = "1bbea0a3e32621ccbc981824d2276ce9aa3d9f59" }
+
+[dependency-groups]
+dev = [
+    "aws-cdk-lib>=2.273.0",
+    "constructs>=10.8.1",
+    "moto[dynamodb,sqs,ssm]>=5.2.4",
+    "pytest>=9.1.1",
+    "pytest-asyncio>=1.4.0",
+    "ruff>=0.17.1",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+extend-exclude = ["docs"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = ["."]
+testpaths = ["tests"]
+markers = [
+    "integration: needs TEST_DATABASE_URL (a disposable Postgres, e.g. a Neon branch)",
+    "live: calls the real TwojTenis API",
+]
+addopts = "-m 'not integration and not live'"

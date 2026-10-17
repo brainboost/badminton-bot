@@ -1,0 +1,28 @@
+start = """🏸 Cześć, {name}!
+Pomagam naszej grupie badmintonowej na Błonia Sport (Kraków): dostępność kortów już teraz, rezerwacje wkrótce.
+Wyślij /help, aby zobaczyć, co potrafię."""
+help = """<b>Komendy</b>
+/show [data] — dostępność kortów (dziś, jutro, piątek, 25.10, 2026-10-25)
+/register — połącz konto TwojTenis (potrzebne do rezerwacji)
+/unreg — odłącz TwojTenis i usuń zapisany token
+/help — ta wiadomość"""
+unknown_command = "🤷 Nieznana komenda. Wyślij /help, aby zobaczyć listę."
+free_text_hint = "Na razie rozumiem tylko komendy. Wyślij /help, aby zobaczyć listę."
+generic_error = "⚠️ Coś poszło nie tak. Spróbuj ponownie za minutę."
+expired = "⌛ Ten przycisk wygasł. Uruchom komendę ponownie."
+show_title = "<b>🏸 Korty · {date}</b>"
+show_legend = "✅ wolny  🏸 rezerwacja bota  ❌ zajęty"
+show_bot_bookings = "<b>📋 Rezerwacje bota:</b>"
+show_updated = "<i>Aktualizacja {time}</i>"
+show_empty = "📭 Brak danych grafiku na {date}. Trzymam tydzień do przodu."
+show_ambiguous = "📅 Którą datę masz na myśli?"
+show_bad_date = "🤔 Nie rozumiem daty \"{arg}\". Spróbuj: dziś, jutro, piątek, 25.10 lub 2026-10-25."
+register_link = """🔐 <b>Połącz TwojTenis</b>
+1. Otwórz <a href="{url}">ten link logowania</a> i zaloguj się do TwojTenis (jeśli już jesteś zalogowany, od razu otworzy się TwojTenis).
+2. Trafisz na stronę główną TwojTenis. Skopiuj jej adres (w przeglądarce Telegrama: ⋮ → Kopiuj link).
+3. Wklej go tutaj w ciągu 15 minut.
+
+<i>Prywatność: przechowuję tylko token dostępu TwojTenis, maksymalnie 24 godziny, i używam go wyłącznie do zarządzania Twoimi rezerwacjami kortów. Hasło nie jest przechowywane. /unreg go usuwa.</i>"""
+register_ok = "✅ TwojTenis połączony do {expires}. Potem uruchom ponownie /register."
+register_failed = "❌ Nie udało się połączyć TwojTenis. Link mógł wygasnąć lub zostać już użyty. Uruchom /register, aby dostać nowy."
+unreg_ok = "🗑 Twój token TwojTenis został usunięty."

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Status
 
-Greenfield Python rewrite. Only the `uv init --package` skeleton exists (`src/badminton_bot/__init__.py` with a stub `main()`, no dependencies, no tests). Goal: one Telegram bot combining the **QA chatbot** (badminton knowledge assistant with RAG) and the **court reservation assistant** (TwojTenis.pl bookings at Błonia Sport, Kraków), replacing the n8n implementation.
+Python rewrite in progress. Shipped: the schedule refresh job (`handlers.refresh` Lambda, EventBridge every 30 min 07:00–22:30 Warsaw, writes `club_schedules` in Neon; CDK in `infra/`, runbook `docs/deploy.md`). Not yet: Telegram webhook/worker, commands, n8n data migration (plan `docs/superpowers/plans/2026-10-07-platform-core.md`). Goal: one Telegram bot combining the **QA chatbot** (badminton knowledge assistant with RAG) and the **court reservation assistant** (TwojTenis.pl bookings at Błonia Sport, Kraków), replacing the n8n implementation.
 
 ## Commands
 
@@ -12,12 +12,19 @@ Package manager is `uv` (build backend `uv_build`, Python pinned to 3.14 in `.py
 
 ```sh
 uv sync                      # create .venv and install deps
-uv run badminton-bot         # entry point -> badminton_bot:main
 uv add <pkg>                 # add runtime dependency
 uv add --dev <pkg>           # add dev dependency (pytest, ruff, ...)
 ```
 
-No lint/test tooling configured yet. When added, update this section (e.g. `uv run pytest tests/test_x.py::test_name`, `uv run ruff check`).
+```sh
+uv run pytest                          # unit tests
+uv run pytest tests/test_dates.py::test_parse -v
+uv run pytest -m integration           # needs TEST_DATABASE_URL (disposable Postgres)
+uv run pytest -m live                  # hits the real TwojTenis API
+uv run ruff check && uv run ruff format --check
+uv run scripts/build_lambda.py         # build/lambda for CDK
+npx aws-cdk@2 deploy -c alarm_email=<email>   # see docs/deploy.md
+```
 
 ## Reference implementation (n8n)
 

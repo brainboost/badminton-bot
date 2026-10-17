@@ -11,3 +11,7 @@ wheels/
 
 # Browser captures (contain personal data)
 *.har
+
+# CDK
+cdk.out/
+cdk-outputs.json

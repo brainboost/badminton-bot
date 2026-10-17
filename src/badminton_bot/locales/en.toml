@@ -1,0 +1,28 @@
+start = """🏸 Hi, {name}!
+I help our badminton group at Błonia Sport (Kraków): court availability now, bookings soon.
+Send /help to see what I can do."""
+help = """<b>Commands</b>
+/show [date] — court availability (today, tomorrow, Friday, 25.10, 2026-10-25)
+/register — connect your TwojTenis account (needed for bookings)
+/unreg — disconnect TwojTenis and delete the stored token
+/help — this message"""
+unknown_command = "🤷 Unknown command. Send /help for the list."
+free_text_hint = "I only understand commands for now. Send /help for the list."
+generic_error = "⚠️ Something went wrong. Please try again in a minute."
+expired = "⌛ This button has expired. Please run the command again."
+show_title = "<b>🏸 Courts · {date}</b>"
+show_legend = "✅ free  🏸 bot booking  ❌ taken"
+show_bot_bookings = "<b>📋 Bot bookings:</b>"
+show_updated = "<i>Updated {time}</i>"
+show_empty = "📭 No schedule data for {date}. I keep a week ahead."
+show_ambiguous = "📅 Which date do you mean?"
+show_bad_date = "🤔 I can't read the date \"{arg}\". Try: today, tomorrow, Friday, 25.10 or 2026-10-25."
+register_link = """🔐 <b>Connect TwojTenis</b>
+1. Open <a href="{url}">this login link</a> and log in to TwojTenis (if you are already logged in, it opens TwojTenis right away).
+2. You land on the TwojTenis home page. Copy its address (in Telegram's browser: ⋮ → Copy link).
+3. Paste it here within 15 minutes.
+
+<i>Privacy: I store only a TwojTenis access token, for at most 24 hours, and use it only to manage your court bookings. No password is stored. /unreg deletes it.</i>"""
+register_ok = "✅ TwojTenis connected until {expires}. After that, run /register again."
+register_failed = "❌ Couldn't connect TwojTenis. The link may have expired or been used already. Run /register for a new one."
+unreg_ok = "🗑 Your TwojTenis token was deleted."
