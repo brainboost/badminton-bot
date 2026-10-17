@@ -12,12 +12,19 @@ Package manager is `uv` (build backend `uv_build`, Python pinned to 3.14 in `.py
 
 ```sh
 uv sync                      # create .venv and install deps
-uv run badminton-bot         # entry point -> badminton_bot:main
 uv add <pkg>                 # add runtime dependency
 uv add --dev <pkg>           # add dev dependency (pytest, ruff, ...)
 ```
 
-No lint/test tooling configured yet. When added, update this section (e.g. `uv run pytest tests/test_x.py::test_name`, `uv run ruff check`).
+```sh
+uv run pytest                          # unit tests
+uv run pytest tests/test_dates.py::test_parse -v
+uv run pytest -m integration           # needs TEST_DATABASE_URL (disposable Postgres)
+uv run pytest -m live                  # hits the real TwojTenis API
+uv run ruff check && uv run ruff format --check
+uv run scripts/build_lambda.py         # build/lambda for CDK
+npx aws-cdk@2 deploy -c alarm_email=<email>   # see docs/deploy.md
+```
 
 ## Reference implementation (n8n)
 
