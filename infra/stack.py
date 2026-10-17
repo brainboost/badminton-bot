@@ -47,7 +47,7 @@ class BotStack(Stack):
             fn.add_to_role_policy(ssm_read)
             return fn
 
-        refresh = function("Refresh", "refresh", 180)
+        refresh = function("Refresh", "refresh", 300)
         # A failed run is not retried: the next one is 20 minutes away.
         refresh.configure_async_invoke(retry_attempts=0)
 

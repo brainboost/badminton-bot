@@ -19,7 +19,7 @@ def test_stack():
     template.resource_count_is("AWS::Lambda::Function", 1)
     template.has_resource_properties(
         "AWS::Lambda::Function",
-        {"Runtime": "python3.13", "Handler": "badminton_bot.handlers.refresh", "Timeout": 180},
+        {"Runtime": "python3.13", "Handler": "badminton_bot.handlers.refresh", "Timeout": 300},
     )
     # A failed run is not retried: the next one is 20 minutes away.
     template.has_resource_properties("AWS::Lambda::EventInvokeConfig", {"MaximumRetryAttempts": 0})

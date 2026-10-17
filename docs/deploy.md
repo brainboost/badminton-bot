@@ -26,4 +26,6 @@ Confirm the SNS subscription email once (alarm: 3+ failed refreshes in an hour).
    (name: `aws lambda list-functions --query "Functions[?contains(FunctionName,'Refresh')].FunctionName"`).
 2. In Neon: `SELECT date, count(*), sum(is_available::int) FROM club_schedules WHERE sport = 'badminton' GROUP BY date ORDER BY date;`
    → 8 days (today..+7), 128 badminton slots each. Free counts should match n8n's `club_schedules`.
-3. After a day of clean runs, deactivate the n8n workflow "Reservation status update".
+3. Keep the n8n workflow "Reservation status update" active: it fills n8n's own Postgres, which the
+   live n8n bot's `/show` reads. Deactivate it only at webhook cutover (stage 2). Polling twice per
+   20 min is harmless.

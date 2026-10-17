@@ -1,4 +1,4 @@
-"""Build build/lambda: our package + Linux x86_64 wheels for Python 3.13 (boto3 comes from Lambda)."""
+"""Build build/lambda: our package + Linux x86_64 wheels for Python 3.13 (Lambda has boto3)."""
 
 import shutil
 import subprocess
@@ -8,8 +8,18 @@ OUT = Path("build/lambda")
 
 shutil.rmtree(OUT, ignore_errors=True)
 subprocess.run(
-    ["uv", "pip", "install", "--target", str(OUT), "--python-version", "3.13",
-     "--python-platform", "x86_64-manylinux_2_28", "."],
+    [
+        "uv",
+        "pip",
+        "install",
+        "--target",
+        str(OUT),
+        "--python-version",
+        "3.13",
+        "--python-platform",
+        "x86_64-manylinux_2_28",
+        ".",
+    ],
     check=True,
 )
 for name in ("boto3", "botocore", "s3transfer"):

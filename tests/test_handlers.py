@@ -5,6 +5,10 @@ import pytest
 from badminton_bot import config, handlers
 
 
+async def _noop():
+    pass
+
+
 class FakeDb:
     def __init__(self):
         self.upserts, self.closed = [], False
@@ -54,7 +58,3 @@ def test_refresh_failure_closes_db_and_raises(fake_db, monkeypatch):
     with pytest.raises(RuntimeError):
         handlers.refresh({}, None)
     assert fake_db.closed
-
-
-async def _noop():
-    pass
