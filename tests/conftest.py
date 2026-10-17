@@ -10,12 +10,11 @@ from moto import mock_aws
 
 from badminton_bot.state import State
 
-
-def pytest_asyncio_loop_factories(config, item):
-    # psycopg async can't use Windows' default Proactor loop; Lambda (Linux) is unaffected.
-    if sys.platform == "win32":
+if sys.platform == "win32":
+    # psycopg async can't use Windows' default Proactor loop; Linux (CI, Lambda) is unaffected.
+    # Defined only here: pytest-asyncio rejects a hook that returns None.
+    def pytest_asyncio_loop_factories(config, item):
         return {"selector": lambda: asyncio.SelectorEventLoop(selectors.SelectSelector())}
-    return None
 
 
 @pytest.fixture(autouse=True)
