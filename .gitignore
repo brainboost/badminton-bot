@@ -8,3 +8,6 @@ wheels/
 
 # Virtual environments
 .venv
+
+# Browser captures (contain personal data)
+*.har
