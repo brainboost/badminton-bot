@@ -1,4 +1,5 @@
-from datetime import date, time
+import asyncio
+from datetime import date, time, timedelta
 
 
 def to_rows(resp: dict) -> list[dict]:
@@ -18,3 +19,16 @@ def to_rows(resp: dict) -> list[dict]:
         for court in data["availability"]
         for slot in court["slots"]
     ]
+
+
+async def refresh(db, fetch, today: date, *, days: int = 8, pause: float = 3.0) -> int:
+    """Cache today..today+days-1 into club_schedules; drop past days."""
+    written = 0
+    for offset in range(days):
+        if offset:
+            await asyncio.sleep(pause)  # be gentle with TwojTenis, as n8n was
+        rows = to_rows(await fetch(today + timedelta(days=offset)))
+        await db.upsert_schedule(rows)
+        written += len(rows)
+    await db.delete_past_schedule(today)
+    return written
