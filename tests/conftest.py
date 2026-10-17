@@ -1,8 +1,21 @@
+import asyncio
+import json
+import selectors
+import sys
+from pathlib import Path
+
 import boto3
 import pytest
 from moto import mock_aws
 
 from badminton_bot.state import State
+
+
+def pytest_asyncio_loop_factories(config, item):
+    # psycopg async can't use Windows' default Proactor loop; Lambda (Linux) is unaffected.
+    if sys.platform == "win32":
+        return {"selector": lambda: asyncio.SelectorEventLoop(selectors.SelectSelector())}
+    return None
 
 
 @pytest.fixture(autouse=True)
@@ -36,3 +49,11 @@ def table():
 @pytest.fixture
 def state(table):
     return State(table)
+
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+@pytest.fixture
+def schedule_response():
+    return json.loads((FIXTURES / "schedule_blonia_2026-10-08.json").read_text("utf-8"))
