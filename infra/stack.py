@@ -48,14 +48,14 @@ class BotStack(Stack):
             return fn
 
         refresh = function("Refresh", "refresh", 300)
-        # A failed run is not retried: the next one is 20 minutes away.
+        # A failed run is not retried: the next one is 30 minutes away.
         refresh.configure_async_invoke(retry_attempts=0)
 
         scheduler.Schedule(
             self,
             "RefreshSchedule",
             schedule=scheduler.ScheduleExpression.cron(
-                minute="0/20", hour="7-21", time_zone=TimeZone.EUROPE_WARSAW
+                minute="0/30", hour="7-22", time_zone=TimeZone.EUROPE_WARSAW
             ),
             target=targets.LambdaInvoke(refresh),
         )

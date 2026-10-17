@@ -21,12 +21,12 @@ def test_stack():
         "AWS::Lambda::Function",
         {"Runtime": "python3.13", "Handler": "badminton_bot.handlers.refresh", "Timeout": 300},
     )
-    # A failed run is not retried: the next one is 20 minutes away.
+    # A failed run is not retried: the next one is 30 minutes away.
     template.has_resource_properties("AWS::Lambda::EventInvokeConfig", {"MaximumRetryAttempts": 0})
     template.has_resource_properties(
         "AWS::Scheduler::Schedule",
         {
-            "ScheduleExpression": "cron(0/20 7-21 * * ? *)",
+            "ScheduleExpression": "cron(0/30 7-22 * * ? *)",
             "ScheduleExpressionTimezone": "Europe/Warsaw",
         },
     )

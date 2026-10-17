@@ -1,7 +1,7 @@
 # Deploy
 
-Stage 1 deploys only the schedule refresh job (Lambda + EventBridge schedule, every 20 min
-07:00–21:59 Europe/Warsaw) writing into Neon. The Telegram bot comes later.
+Stage 1 deploys only the schedule refresh job (Lambda + EventBridge schedule, every 30 min
+07:00–22:30 Europe/Warsaw) writing into Neon. The Telegram bot comes later.
 
 ## One-time setup
 1. **AWS:** working credentials (`aws sts get-caller-identity`), then

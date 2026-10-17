@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Status
 
-Python rewrite in progress. Shipped: the schedule refresh job (`handlers.refresh` Lambda, EventBridge every 20 min, writes `club_schedules` in Neon; CDK in `infra/`, runbook `docs/deploy.md`). Not yet: Telegram webhook/worker, commands, n8n data migration (plan `docs/superpowers/plans/2026-10-07-platform-core.md`). Goal: one Telegram bot combining the **QA chatbot** (badminton knowledge assistant with RAG) and the **court reservation assistant** (TwojTenis.pl bookings at Błonia Sport, Kraków), replacing the n8n implementation.
+Python rewrite in progress. Shipped: the schedule refresh job (`handlers.refresh` Lambda, EventBridge every 30 min 07:00–22:30 Warsaw, writes `club_schedules` in Neon; CDK in `infra/`, runbook `docs/deploy.md`). Not yet: Telegram webhook/worker, commands, n8n data migration (plan `docs/superpowers/plans/2026-10-07-platform-core.md`). Goal: one Telegram bot combining the **QA chatbot** (badminton knowledge assistant with RAG) and the **court reservation assistant** (TwojTenis.pl bookings at Błonia Sport, Kraków), replacing the n8n implementation.
 
 ## Commands
 
