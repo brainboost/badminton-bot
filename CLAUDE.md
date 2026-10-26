@@ -23,7 +23,7 @@ uv run pytest -m integration           # needs TEST_DATABASE_URL (disposable Pos
 uv run pytest -m live                  # hits the real TwojTenis API
 uv run ruff check && uv run ruff format --check
 uv run scripts/build_lambda.py         # build/lambda for CDK
-npx aws-cdk@2 deploy -c alarm_email=<email>   # see docs/deploy.md
+npx aws-cdk@2 deploy                   # alarm_email in ~/.cdk.json, see docs/deploy.md
 ```
 
 ## Reference implementation (n8n)
