@@ -3,7 +3,10 @@ name = "badminton-bot"
 version = "0.1.0"
 description = "Telegram bot for the Błonia Sport badminton group"
 readme = "README.md"
-authors = [{ name = "Dis Isok (agent)", email = "isokdis@gmail.com" }]
+authors = [
+    { name = "Sergei Vedishchev", email = "brainboost@gmail.com" },
+    { name = "Dis Isok (agent)", email = "isokdis@gmail.com" },
+]
 requires-python = ">=3.13"
 dependencies = [
     "aiogram>=3.31.0",

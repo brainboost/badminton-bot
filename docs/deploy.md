@@ -10,7 +10,8 @@ Stage 1 deploys only the schedule refresh job (Lambda + EventBridge schedule, ev
    ```json
    { "context": { "alarm_email": "<email>" } }
    ```
-2. **AWS:** working credentials (`aws sts get-caller-identity --profile default`), then
+2. **AWS:** working credentials (`aws sts get-caller-identity --profile <profile>`); set
+   `AWS_PROFILE=<profile>` so the `cdk` and `aws` commands below use it, then
    `npx aws-cdk@2 bootstrap aws://<account>/eu-central-1`.
 3. **Neon:** create project `badminton-bot` in AWS eu-central-1. Apply the schema with the **direct**
    (non-pooled) URL: `uv run scripts/db_init.py "<direct url>"`. Optionally create a branch `test`
