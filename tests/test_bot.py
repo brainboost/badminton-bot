@@ -257,18 +257,21 @@ async def test_consent_yes_asks_for_name_with_telegram_name_button():
     assert buttons(question) == ["name:keep"] and "Kasia" in labels(question)[0]
 
 
-async def test_consent_yes_twice_is_harmless():
+async def test_consent_yes_twice_asks_for_the_name_once():
     db = ProfileDb()
+    prompts = []
     for _ in range(2):
         cb = Callback("consent:yes")
         await bot.consent(cb, db=db, user=db.user)
-        assert len(cb.message.answers) == 1
+        assert cb.answered
+        prompts += cb.message.answers
+    assert len(prompts) == 1
 
 
 async def test_consent_no_stores_nothing_else():
     db, cb = ProfileDb(), Callback("consent:no")
     await bot.consent(cb, db=db, user=db.user)
-    assert db.updates == [{"memory_consent": False, "onboarding": None}]
+    assert db.forgotten == [5] and db.updates == []
     assert "won't remember" in cb.message.answers[0][0]
 
 
@@ -352,3 +355,36 @@ async def test_group_never_gets_the_consent_prompt(llm_says):
     await bot.chat(msg, llm_model=None, db=db, user=db.user)
     assert msg.answers and all(not buttons(a) for a in msg.answers)
     assert db.updates == [] and db.added == []
+
+
+async def test_forgetme_is_not_logged_after_erasing():
+    db = ProfileDb(memory_consent=True)
+    msg = Msg("/forgetme")
+    data = {"db": db, "user": dict(db.user)}
+
+    async def handler(event, d):
+        await bot.forgetme(event, db=d["db"], user=d["user"])
+
+    await bot.CommandLog()(handler, msg, data)
+    assert db.forgotten == [5] and db.added == []
+
+
+async def test_stale_yes_does_not_restart_onboarding():
+    db = ProfileDb(memory_consent=True, preferred_name="Kasia", level=3)
+    cb = Callback("consent:yes")
+    await bot.consent(cb, db=db, user=db.user)
+    assert cb.answered and cb.message.answers == [] and db.updates == []
+
+
+async def test_stale_name_keep_does_not_overwrite_custom_name():
+    db = ProfileDb(memory_consent=True, preferred_name="Kasia K", onboarding=None)
+    cb = Callback("name:keep", first_name="Katarzyna")
+    await bot.name_keep(cb, db=db, user=db.user)
+    assert cb.answered and db.updates == []
+
+
+async def test_later_no_erases_what_was_stored():
+    db = ProfileDb(memory_consent=True, preferred_name="Kasia", level=3)
+    cb = Callback("consent:no")
+    await bot.consent(cb, db=db, user=db.user)
+    assert db.forgotten == [5]

@@ -2,7 +2,7 @@ import json
 from datetime import UTC, datetime
 
 import pytest
-from freellmpool import AllProvidersExhausted, Reply
+from freellmpool import AllProvidersExhausted, NoProvidersConfigured, Reply
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import FallbackExceptionGroup, ModelHTTPError
 from pydantic_ai.messages import (
@@ -214,3 +214,12 @@ async def test_tools_hidden_without_consent():
     await llm.answer("hi", FunctionModel(respond), deps(), NOW)
     await llm.answer("hi", FunctionModel(respond), deps(consenting()), NOW)
     assert offered == [[], ["set_name", "set_level"]]
+
+
+async def test_freellmpool_retries_without_tools_when_none_support_them(fake_pool):
+    # Keyless providers have no verified tool support: freellmpool finds no candidate.
+    no_tools = NoProvidersConfigured("no candidate (provider, model) matched the given filters")
+    pool = fake_pool([no_tools, pool_reply("plain answer")])
+    out = await llm.answer("hi", llm.model(""), deps(consenting()), NOW)
+    assert out == "plain answer"
+    assert "tools" in pool.kwargs[0] and "tools" not in pool.kwargs[1]

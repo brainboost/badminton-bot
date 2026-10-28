@@ -107,3 +107,10 @@ async def test_saves_with_consent():
     await history.save_turn(db, CONSENT, 7, "q", "a")
     await history.save_command(db, CONSENT, 7, "/show jutro")
     assert db.added == [(1, 7, "chat", "q", "a"), (1, 7, "command", "/show jutro", None)]
+
+
+async def test_busy_day_is_capped():
+    rows = [chat(f"q{i}", NOW - timedelta(minutes=60 - i)) for i in range(40)]
+    ctx = await history.load(FakeDb(rows), CONSENT, 1, NOW)
+    assert len(ctx.turns) == history.TODAY_MAX
+    assert ctx.turns[-1][1] == "q39"  # the newest ones are kept

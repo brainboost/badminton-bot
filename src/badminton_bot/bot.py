@@ -139,6 +139,7 @@ async def memory(message: Message, db: Db, user: dict) -> None:
 @router.message(Command("forgetme"))
 async def forgetme(message: Message, db: Db, user: dict) -> None:
     await history.forget(db, user["id"])
+    user["memory_consent"] = False  # so CommandLog doesn't store /forgetme itself
     await message.answer(t("forgot", lang_of(message.from_user)))
 
 
@@ -147,8 +148,10 @@ async def consent(callback: CallbackQuery, db: Db, user: dict) -> None:
     await callback.answer()
     lang = lang_of(callback.from_user)
     if callback.data == "consent:no":
-        await db.update_user(user["id"], memory_consent=False, onboarding=None)
+        await history.forget(db, user["id"])  # a later "No" also erases what was stored
         await callback.message.answer(t("consent_off", lang))
+        return
+    if user["memory_consent"] is True:  # stale "Yes": don't restart onboarding
         return
     await db.update_user(user["id"], memory_consent=True, onboarding="name")
     first = callback.from_user.first_name[: history.NAME_MAX]
@@ -173,6 +176,8 @@ async def name_keep(callback: CallbackQuery, db: Db, user: dict) -> None:
     lang = lang_of(callback.from_user)
     if _no_memory(user):
         await callback.message.answer(t("memory_off", lang))
+        return
+    if user.get("onboarding") != "name":  # stale button: keep the name they chose later
         return
     await _save_name(callback.message, db, user, callback.from_user.first_name, lang)
 

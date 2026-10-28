@@ -183,15 +183,23 @@ async def _freellmpool(messages: list[ModelMessage], info: AgentInfo) -> ModelRe
         }
         for t in info.function_tools
     ]
+    chat = _to_openai(messages, info.instructions)
     try:
         # A new AsyncPool per call: its HTTP client belongs to the current event loop.
         async with AsyncPool(_pool()) as pool:
-            reply = await pool.achat(
-                _to_openai(messages, info.instructions),
-                max_tokens=MAX_TOKENS,
-                timeout=TIMEOUT_S,
-                **({"tools": tools} if tools else {}),
-            )
+            try:
+                reply = await pool.achat(
+                    chat,
+                    max_tokens=MAX_TOKENS,
+                    timeout=TIMEOUT_S,
+                    **({"tools": tools} if tools else {}),
+                )
+            except FreeLLMPoolError:
+                if not tools:
+                    raise
+                # Tools are best-effort: keyless providers often have no verified tool support,
+                # and an answer without them beats none.
+                reply = await pool.achat(chat, max_tokens=MAX_TOKENS, timeout=TIMEOUT_S)
     except FreeLLMPoolError as e:
         raise ModelAPIError(model_name="freellmpool", message=str(e)) from e
     parts = [

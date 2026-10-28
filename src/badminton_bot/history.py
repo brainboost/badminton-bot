@@ -13,6 +13,7 @@ MAX_CHARS = 1000  # per question/reply in the context
 NAME_MAX = 64
 RETENTION = timedelta(days=30)
 LAST_N = 5
+TODAY_MAX = 20  # a busy day must not blow up every prompt
 
 
 @dataclass
@@ -49,7 +50,7 @@ async def load(db, user: dict, chat_id: int, now: datetime) -> UserContext:
     if not _consents(user):
         return UserContext.empty()
     midnight = datetime.combine(now.astimezone(WARSAW).date(), time(), WARSAW)
-    rows = await db.activity(user["id"], chat_id, "chat", since=midnight)
+    rows = (await db.activity(user["id"], chat_id, "chat", since=midnight))[:TODAY_MAX]
     if not rows:
         rows = await db.activity(user["id"], chat_id, "chat", limit=LAST_N)
     commands = await db.activity(user["id"], chat_id, "command", limit=LAST_N)
