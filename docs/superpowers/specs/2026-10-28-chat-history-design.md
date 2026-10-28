@@ -1,6 +1,6 @@
 # Chat history and user memory — design
 
-Date: 2026-10-28. Status: draft for review.
+Date: 2026-10-28. Status: implemented (branch `history`).
 
 ## 1. Intent
 
