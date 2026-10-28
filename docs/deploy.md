@@ -37,7 +37,7 @@ Confirm the SNS subscription email once. Alarms: 3+ failed refreshes in an hour;
 webhook error. Note the `WebhookUrl` output.
 
 ## Point the bot at the webhook
-`uv run scripts/set_webhook.py <WebhookUrl>` sets the webhook for the bot whose token is in SSM
+`uv run scripts/set_webhook.py <WebhookUrl> --profile <profile>` sets the webhook for the bot whose token is in SSM
 `/badminton-bot/bot_token`, with the secret from `/badminton-bot/webhook_secret`. While n8n is
 live, keep a **test bot** token in SSM; for the production bot this command is the cutover
 (rollback: run `setWebhook` back to the n8n URL). Polling (`python -m badminton_bot.bot`) stops

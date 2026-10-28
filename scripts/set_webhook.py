@@ -1,11 +1,13 @@
-"""Point the bot in SSM at a webhook URL: uv run scripts/set_webhook.py <WebhookUrl output>
+"""Point the bot in SSM at a webhook URL:
+    uv run scripts/set_webhook.py <WebhookUrl output> [--profile <aws profile>]
 
 Manual on purpose: setWebhook moves the bot's traffic. For the production token that is the
-cutover from n8n, so it never runs as part of a deploy. Needs AWS_PROFILE for SSM.
+cutover from n8n, so it never runs as part of a deploy. Without --profile, boto3 uses
+AWS_PROFILE or the default credentials.
 """
 
+import argparse
 import asyncio
-import sys
 
 import boto3
 from aiogram import Bot
@@ -13,8 +15,9 @@ from aiogram import Bot
 SSM_PREFIX = "/badminton-bot"
 
 
-async def main(url: str) -> None:
-    resp = boto3.client("ssm", region_name="eu-central-1").get_parameters(
+async def main(url: str, profile: str | None) -> None:
+    ssm = boto3.Session(profile_name=profile).client("ssm", region_name="eu-central-1")
+    resp = ssm.get_parameters(
         Names=[f"{SSM_PREFIX}/bot_token", f"{SSM_PREFIX}/webhook_secret"], WithDecryption=True
     )
     values = {p["Name"].rsplit("/", 1)[1]: p["Value"] for p in resp["Parameters"]}
@@ -33,4 +36,8 @@ async def main(url: str) -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main(sys.argv[1]))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("url")
+    parser.add_argument("--profile")
+    args = parser.parse_args()
+    asyncio.run(main(args.url, args.profile))
