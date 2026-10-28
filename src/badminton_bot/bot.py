@@ -13,9 +13,11 @@ import sys
 
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.client.default import DefaultBotProperties
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandObject
 from aiogram.types import ErrorEvent, Message, User
 from aiogram.utils.chat_action import ChatActionSender
+from chatgpt_md_converter import telegram_format
 from pydantic_ai.exceptions import FallbackExceptionGroup
 from pydantic_ai.models import Model
 
@@ -67,8 +69,12 @@ async def chat(message: Message, llm_model: Model) -> None:
         log.exception("all LLM providers failed")
         await message.answer(t("llm_unavailable", lang_of(message.from_user)))
         return
-    # The model writes plain text; HTML parse mode would choke on a stray "<".
-    await message.reply(reply, parse_mode=None)
+    # Models write Markdown whatever we ask; convert it to Telegram HTML (escapes "<" and "&").
+    # ponytail: no splitting past Telegram's 4096 chars; max_tokens keeps replies under it
+    try:
+        await message.reply(telegram_format(reply))
+    except TelegramBadRequest:  # HTML the converter got wrong: show the raw text instead
+        await message.reply(reply, parse_mode=None)
 
 
 @router.errors()
