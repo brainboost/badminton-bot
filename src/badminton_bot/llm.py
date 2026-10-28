@@ -1,12 +1,16 @@
 """Free-text answers: free OpenRouter models first, then freellmpool's keyless providers."""
 
+from dataclasses import dataclass
+from datetime import datetime
 from functools import cache
+from typing import Any
 
 from freellmpool import AsyncPool, FreeLLMPoolError, Pool
-from pydantic_ai import Agent
+from pydantic_ai import Agent, RunContext
 from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.messages import (
     ModelMessage,
+    ModelRequest,
     ModelResponse,
     RetryPromptPart,
     TextPart,
@@ -20,6 +24,9 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.openrouter import OpenRouterModel
 from pydantic_ai.providers.openrouter import OpenRouterProvider
 from pydantic_ai.settings import ModelSettings
+from pydantic_ai.tools import ToolDefinition
+
+from . import history
 
 TIMEOUT_S = 60
 MAX_TOKENS = 800  # ~3-4k chars: under Telegram's 4096 per message
@@ -31,8 +38,17 @@ OPENROUTER_MODELS = (
     "openrouter/free",
 )
 
+
+@dataclass
+class ChatDeps:
+    ctx: history.UserContext
+    db: Any  # Db; Any keeps the tools testable with a fake
+    user_id: int
+
+
 agent = Agent(
     name="chat",
+    deps_type=ChatDeps,
     instructions=(
         "You are the assistant of a badminton group that plays at Błonia Sport in Kraków. "
         "Answer briefly and to the point, in the language of the question. "
@@ -42,6 +58,64 @@ agent = Agent(
     # Per-request timeout, so a hung provider falls through to the next one.
     model_settings=ModelSettings(request_timeout=TIMEOUT_S, max_tokens=MAX_TOKENS),
 )
+
+
+def profile_instructions(ctx: history.UserContext) -> str:
+    """What the model is told about the user; only the timestamp note without consent."""
+    parts = []
+    if ctx.name:
+        parts.append(f"The user prefers to be called {ctx.name}; address them by name, politely.")
+    if ctx.level:
+        parts.append(
+            f"Their playing level is {ctx.level} of 5 (1 = total beginner, 5 = pro);"
+            " pitch advice to it."
+        )
+    if ctx.bookings:
+        parts.append(f"Their bookings: {ctx.bookings}.")
+    if ctx.commands:
+        parts.append(f"Their recent commands: {', '.join(ctx.commands)}.")
+    parts.append(
+        "Messages start with their time [YYYY-MM-DD HH:MM, Warsaw];"
+        " don't write timestamps in your reply."
+    )
+    if ctx.consent:
+        parts.append(
+            "If they ask to be called differently or say their level changed,"
+            " use set_name or set_level."
+        )
+    return " ".join(parts)
+
+
+@agent.instructions
+def _user_instructions(run: RunContext[ChatDeps]) -> str:
+    return profile_instructions(run.deps.ctx)
+
+
+async def _only_with_consent(
+    run: RunContext[ChatDeps], tool: ToolDefinition
+) -> ToolDefinition | None:
+    return tool if run.deps.ctx.consent else None
+
+
+@agent.tool(prepare=_only_with_consent)
+async def set_name(run: RunContext[ChatDeps], name: str) -> str:
+    """Save how the user wants to be called."""
+    name = name.strip()[: history.NAME_MAX]
+    if not name:
+        return "Empty name, nothing saved."
+    await run.deps.db.update_user(run.deps.user_id, preferred_name=name)
+    run.deps.ctx.name = name
+    return f"Saved: the user is now called {name}."
+
+
+@agent.tool(prepare=_only_with_consent)
+async def set_level(run: RunContext[ChatDeps], level: int) -> str:
+    """Save the user's playing level: 1 (total beginner) to 5 (pro)."""
+    if not 1 <= level <= 5:
+        return "The level must be from 1 (total beginner) to 5 (pro); nothing saved."
+    await run.deps.db.update_user(run.deps.user_id, level=level)
+    run.deps.ctx.level = level
+    return f"Saved: level {level} of 5."
 
 
 @cache
@@ -139,5 +213,20 @@ def model(openrouter_api_key: str) -> Model:
     )
 
 
-async def answer(text: str, model: Model) -> str:
-    return (await agent.run(text, model=model)).output
+def _history_messages(turns: list[tuple[str, str, str]]) -> list[ModelMessage]:
+    # Stamps go on questions only: on replies the model would start writing them itself.
+    messages: list[ModelMessage] = []
+    for at, question, reply in turns:
+        messages.append(ModelRequest(parts=[UserPromptPart(f"{at} {question}")]))
+        messages.append(ModelResponse(parts=[TextPart(reply)]))
+    return messages
+
+
+async def answer(text: str, model: Model, deps: ChatDeps, now: datetime) -> str:
+    result = await agent.run(
+        f"{history.stamp(now)} {text}",
+        model=model,
+        deps=deps,
+        message_history=_history_messages(deps.ctx.turns),
+    )
+    return result.output
