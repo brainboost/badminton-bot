@@ -38,7 +38,7 @@ def _consents(user: dict) -> bool:
     return user.get("memory_consent") is True
 
 
-def _bookings_line(summary: dict | None) -> str | None:
+def bookings_line(summary: dict | None) -> str | None:
     if not summary:
         return None
     last = f"{summary['date']:%Y-%m-%d} {summary['court']} {summary['time_start']:%H:%M}"
@@ -57,7 +57,7 @@ async def load(db, user: dict, chat_id: int, now: datetime) -> UserContext:
         consent=True,
         name=user.get("preferred_name"),
         level=user.get("level"),
-        bookings=_bookings_line(await db.booking_summary(user["id"])),
+        bookings=bookings_line(await db.booking_summary(user["id"])),
         commands=[f"{stamp(r['created'])} {r['content'][:MAX_CHARS]}" for r in reversed(commands)],
         turns=[
             (stamp(r["created"]), r["content"][:MAX_CHARS], (r["reply"] or "")[:MAX_CHARS])

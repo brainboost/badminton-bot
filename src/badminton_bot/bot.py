@@ -7,6 +7,7 @@ DATABASE_URL, OPENROUTER_API_KEY (optional).
 """
 
 import asyncio
+import html
 import logging
 import os
 import sys
@@ -15,8 +16,15 @@ from datetime import UTC, datetime
 from aiogram import BaseMiddleware, Bot, Dispatcher, F, Router
 from aiogram.client.default import DefaultBotProperties
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.filters import Command, CommandObject
-from aiogram.types import ErrorEvent, Message, User
+from aiogram.filters import Command, CommandObject, CommandStart
+from aiogram.types import (
+    CallbackQuery,
+    ErrorEvent,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Message,
+    User,
+)
 from aiogram.utils.chat_action import ChatActionSender
 from chatgpt_md_converter import telegram_format
 from pydantic_ai.exceptions import FallbackExceptionGroup
@@ -73,6 +81,131 @@ class CommandLog(BaseMiddleware):
 router.message.middleware(CommandLog())
 
 
+def _keyboard(*rows: list[tuple[str, str]]) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text=t, callback_data=d) for t, d in r] for r in rows
+        ]
+    )
+
+
+def _no_memory(user: dict | None) -> bool:
+    return not (user and user.get("memory_consent") is True)
+
+
+async def ask_consent(message: Message, lang: str) -> None:
+    await message.answer(
+        t("consent_ask", lang),
+        reply_markup=_keyboard(
+            [(t("consent_yes", lang), "consent:yes"), (t("consent_no", lang), "consent:no")]
+        ),
+    )
+
+
+@router.message(CommandStart())
+async def start(message: Message, db: Db, user: dict) -> None:
+    lang = lang_of(message.from_user)
+    await message.answer(t("start", lang, name=html.escape(message.from_user.first_name)))
+    if user["memory_consent"] is None and message.chat.type == "private":
+        await ask_consent(message, lang)
+
+
+@router.message(Command("help"))
+async def help_command(message: Message) -> None:
+    await message.answer(t("help", lang_of(message.from_user)))
+
+
+@router.message(Command("memory"))
+async def memory(message: Message, db: Db, user: dict) -> None:
+    lang = lang_of(message.from_user)
+    if _no_memory(user):
+        await message.answer(t("memory_off", lang))
+        if message.chat.type == "private":
+            await ask_consent(message, lang)
+        return
+    bookings = history.bookings_line(await db.booking_summary(user["id"]))
+    await message.answer(
+        t(
+            "memory_show",
+            lang,
+            name=html.escape(user["preferred_name"] or "—"),
+            level=user["level"] or "—",
+            bookings=bookings or "—",
+            count=await db.activity_count(user["id"]),
+        )
+    )
+
+
+@router.message(Command("forgetme"))
+async def forgetme(message: Message, db: Db, user: dict) -> None:
+    await history.forget(db, user["id"])
+    await message.answer(t("forgot", lang_of(message.from_user)))
+
+
+@router.callback_query(F.data.in_({"consent:yes", "consent:no"}))
+async def consent(callback: CallbackQuery, db: Db, user: dict) -> None:
+    await callback.answer()
+    lang = lang_of(callback.from_user)
+    if callback.data == "consent:no":
+        await db.update_user(user["id"], memory_consent=False, onboarding=None)
+        await callback.message.answer(t("consent_off", lang))
+        return
+    await db.update_user(user["id"], memory_consent=True, onboarding="name")
+    first = callback.from_user.first_name[: history.NAME_MAX]
+    await callback.message.answer(
+        t("ask_name", lang),
+        reply_markup=_keyboard([(t("name_keep", lang, name=first), "name:keep")]),
+    )
+
+
+async def _save_name(message: Message, db: Db, user: dict, name: str, lang: str) -> None:
+    name = name.strip()[: history.NAME_MAX]
+    await db.update_user(user["id"], preferred_name=name, onboarding=None)
+    await message.answer(
+        t("ask_level", lang, name=html.escape(name)),
+        reply_markup=_keyboard([(str(n), f"level:{n}") for n in range(1, 6)]),
+    )
+
+
+@router.callback_query(F.data == "name:keep")
+async def name_keep(callback: CallbackQuery, db: Db, user: dict) -> None:
+    await callback.answer()
+    lang = lang_of(callback.from_user)
+    if _no_memory(user):
+        await callback.message.answer(t("memory_off", lang))
+        return
+    await _save_name(callback.message, db, user, callback.from_user.first_name, lang)
+
+
+def waiting_for_name(message: Message, user: dict | None) -> bool:
+    """The next private non-command text after 'How should I call you?' is the name."""
+    return (
+        message.chat.type == "private"
+        and not (message.text or "").startswith("/")
+        and bool(user)
+        and user.get("memory_consent") is True
+        and user.get("onboarding") == "name"
+    )
+
+
+@router.message(F.text, waiting_for_name)
+async def typed_name(message: Message, db: Db, user: dict) -> None:
+    await _save_name(message, db, user, message.text, lang_of(message.from_user))
+
+
+@router.callback_query(F.data.regexp(r"^level:[1-5]$"))
+async def level(callback: CallbackQuery, db: Db, user: dict) -> None:
+    await callback.answer()
+    lang = lang_of(callback.from_user)
+    if _no_memory(user):  # a stale button, e.g. after /forgetme
+        await callback.message.answer(t("memory_off", lang))
+        return
+    value = int(callback.data.split(":")[1])
+    row = await db.update_user(user["id"], level=value)
+    name = row["preferred_name"] or callback.from_user.first_name
+    await callback.message.answer(t("level_saved", lang, name=html.escape(name), level=value))
+
+
 @router.message(Command("show"))
 async def show_command(message: Message, command: CommandObject, db: Db) -> None:
     text = await show.reply(db, command.args or "", lang_of(message.from_user), dates.today())
@@ -120,6 +253,13 @@ async def chat(message: Message, llm_model: Model, db: Db, user: dict) -> None:
         await history.save_turn(db, user, message.chat.id, text, reply)
     except Exception:
         log.exception("saving chat history failed")
+    if (
+        message.chat.type == "private"
+        and user["memory_consent"] is None
+        and user.get("onboarding") is None
+    ):
+        await db.update_user(user["id"], onboarding="consent")  # ask once, not every message
+        await ask_consent(message, lang_of(message.from_user))
 
 
 @router.errors()

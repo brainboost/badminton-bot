@@ -5,6 +5,8 @@ help = """<b>Commands</b>
 /show [date] — court availability (today, tomorrow, Friday, 25.10, 2026-10-25)
 /register — connect your TwojTenis account (needed for bookings)
 /unreg — disconnect TwojTenis and delete the stored token
+/memory — what I remember about you
+/forgetme — erase it
 /help — this message"""
 unknown_command = "🤷 Unknown command. Send /help for the list."
 llm_unavailable = "🤖 I can't answer right now: all AI providers are busy. Try again later; commands like /show still work."
@@ -26,3 +28,21 @@ register_link = """🔐 <b>Connect TwojTenis</b>
 register_ok = "✅ TwojTenis connected until {expires}. After that, run /register again."
 register_failed = "❌ Couldn't connect TwojTenis. The link may have expired or been used already. Run /register for a new one."
 unreg_ok = "🗑 Your TwojTenis token was deleted."
+consent_ask = """🧠 Shall I keep your conversation memory?
+With it I remember today's chat (or our last 5 messages), your recent commands, how you like to be called, your level and your bookings, so I can help you better.
+You can see it with /memory and erase it any time with /forgetme."""
+consent_yes = "✅ Yes, remember"
+consent_no = "🙅 No, thanks"
+consent_off = "👌 OK, I won't remember anything. Each message stands on its own."
+ask_name = "How should I call you?"
+name_keep = "Call me {name}"
+ask_level = "Nice to meet you, {name}! What's your level, from 1 (total beginner) to 5 (pro)?"
+level_saved = "👍 Got it, {name}: level {level}. Tell me any time if your level or name changes."
+memory_show = """<b>🧠 What I remember</b>
+Name: {name}
+Level: {level}
+Bookings: {bookings}
+Saved messages and commands: {count}
+/forgetme erases all of it."""
+memory_off = "🧠 I don't keep any memory for you."
+forgot = "🗑 Done: your history, name and level are erased and memory is off."
