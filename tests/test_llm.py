@@ -1,11 +1,40 @@
+import json
+from datetime import UTC, datetime
+
 import pytest
-from freellmpool import AllProvidersExhausted, Reply
+from freellmpool import AllProvidersExhausted, NoProvidersConfigured, Reply
+from pydantic_ai import Agent
 from pydantic_ai.exceptions import FallbackExceptionGroup, ModelHTTPError
-from pydantic_ai.messages import ModelResponse, TextPart
+from pydantic_ai.messages import (
+    ModelResponse,
+    TextPart,
+    ToolCallPart,
+    ToolReturnPart,
+    UserPromptPart,
+)
 from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.models.function import FunctionModel
 
 from badminton_bot import llm
+from badminton_bot.history import UserContext
+
+NOW = datetime(2026, 10, 28, 8, 30, tzinfo=UTC)  # 09:30 Warsaw
+
+
+class FakeDb:
+    def __init__(self):
+        self.updates = []
+
+    async def update_user(self, user_id, **fields):
+        self.updates.append((user_id, fields))
+
+
+def deps(ctx=None, db=None):
+    return llm.ChatDeps(ctx=ctx or UserContext.empty(), db=db or FakeDb(), user_id=7)
+
+
+def consenting(**kw):
+    return UserContext(consent=True, **kw)
 
 
 def down(messages, info):
@@ -18,12 +47,12 @@ def up(messages, info):
 
 async def test_answer_falls_through_to_next_model():
     model = FallbackModel(FunctionModel(down), FunctionModel(up))
-    assert await llm.answer("Which shuttles?", model) == "Feather shuttles."
+    assert await llm.answer("Which shuttles?", model, deps(), NOW) == "Feather shuttles."
 
 
 async def test_answer_raises_when_all_models_fail():
     with pytest.raises(FallbackExceptionGroup):
-        await llm.answer("Which shuttles?", FallbackModel(FunctionModel(down)))
+        await llm.answer("Which shuttles?", FallbackModel(FunctionModel(down)), deps(), NOW)
 
 
 def test_model_chain():
@@ -33,7 +62,9 @@ def test_model_chain():
 
 class FakePool:
     def __init__(self, result):
-        self.result, self.chats = result, []
+        # A list scripts one reply per call.
+        self.results = list(result) if isinstance(result, list) else None
+        self.result, self.chats, self.kwargs = result, [], []
 
     def __call__(self, pool):  # stands in for the AsyncPool class
         return self
@@ -46,9 +77,11 @@ class FakePool:
 
     async def achat(self, chat, **kwargs):
         self.chats.append(chat)
-        if isinstance(self.result, Exception):
-            raise self.result
-        return self.result
+        self.kwargs.append(kwargs)
+        result = self.results.pop(0) if self.results is not None else self.result
+        if isinstance(result, Exception):
+            raise result
+        return result
 
 
 @pytest.fixture
@@ -64,13 +97,129 @@ def fake_pool(monkeypatch):
 
 async def test_freellmpool_gets_instructions_and_question(fake_pool):
     pool = fake_pool(Reply(text="13.4 m.", provider_id="pollinations", model="fast", raw={}))
-    assert await llm.answer("Court length?", llm.model("")) == "13.4 m."
+    assert await llm.answer("Court length?", llm.model(""), deps(), NOW) == "13.4 m."
     system, user = pool.chats[0]
     assert system["role"] == "system" and "badminton" in system["content"]
-    assert user == {"role": "user", "content": "Court length?"}
+    assert user == {"role": "user", "content": "[2026-10-28 09:30] Court length?"}
 
 
 async def test_freellmpool_exhausted_is_a_model_failure(fake_pool):
     fake_pool(AllProvidersExhausted([("pollinations/fast", "429")]))
     with pytest.raises(FallbackExceptionGroup):
-        await llm.answer("Court length?", llm.model(""))
+        await llm.answer("Court length?", llm.model(""), deps(), NOW)
+
+
+def pool_reply(text="", tool_calls=None):
+    message = {"role": "assistant", "content": text or None}
+    if tool_calls:
+        message["tool_calls"] = tool_calls
+    return Reply(text=text, provider_id="p", model="m", raw={}, message=message)
+
+
+async def test_freellmpool_runs_a_tool_round_trip(fake_pool):
+    call = {"id": "c1", "type": "function", "function": {"name": "echo", "arguments": '{"x": 2}'}}
+    pool = fake_pool([pool_reply(tool_calls=[call]), pool_reply("done")])
+    agent = Agent(FunctionModel(llm._freellmpool), name="tools")
+
+    @agent.tool_plain
+    def echo(x: int) -> int:
+        """Multiply by ten."""
+        return x * 10
+
+    assert (await agent.run("go")).output == "done"
+    (tool,) = pool.kwargs[0]["tools"]
+    assert tool["type"] == "function" and tool["function"]["name"] == "echo"
+    assert tool["function"]["parameters"]["properties"]["x"]["type"] == "integer"
+    second = pool.chats[1]
+    assert second[-2]["role"] == "assistant"
+    assert second[-2]["tool_calls"][0]["id"] == "c1"
+    assert json.loads(second[-2]["tool_calls"][0]["function"]["arguments"]) == {"x": 2}
+    assert second[-1] == {"role": "tool", "tool_call_id": "c1", "content": "20"}
+
+
+async def test_freellmpool_without_tools_sends_no_tools_key(fake_pool):
+    pool = fake_pool(pool_reply("hi"))
+    await llm.answer("hello", llm.model(""), deps(), NOW)
+    assert "tools" not in pool.kwargs[0]
+
+
+def test_profile_instructions():
+    ctx = consenting(name="Ola", level=2, bookings="3 bookings", commands=["[t] /show jutro"])
+    text = llm.profile_instructions(ctx)
+    assert "called Ola" in text and "level is 2 of 5" in text
+    assert "3 bookings" in text and "[t] /show jutro" in text and "set_level" in text
+    empty = llm.profile_instructions(UserContext.empty())
+    assert "don't write timestamps" in empty
+    assert "called" not in empty and "set_level" not in empty
+
+
+async def test_history_turns_reach_the_model():
+    seen = []
+
+    def record(messages, info):
+        seen.extend(messages)
+        return ModelResponse(parts=[TextPart("ok")])
+
+    ctx = consenting(turns=[("[2026-10-28 09:00]", "q1", "a1")])
+    await llm.answer("new", FunctionModel(record), deps(ctx), NOW)
+    parts = [p for m in seen for p in m.parts if isinstance(p, UserPromptPart | TextPart)]
+    assert [p.content for p in parts] == ["[2026-10-28 09:00] q1", "a1", "[2026-10-28 09:30] new"]
+
+
+def call_tool_then(name, args, text="saved"):
+    def respond(messages, info):
+        if not any(isinstance(p, ToolReturnPart) for m in messages for p in m.parts):
+            return ModelResponse(parts=[ToolCallPart(name, args)])
+        return ModelResponse(parts=[TextPart(text)])
+
+    return FunctionModel(respond)
+
+
+async def test_set_level_tool_updates_db():
+    db = FakeDb()
+    out = await llm.answer(
+        "I'm level 4", call_tool_then("set_level", {"level": 4}), deps(consenting(), db), NOW
+    )
+    assert out == "saved"
+    assert db.updates == [(7, {"level": 4})]
+
+
+async def test_set_level_rejects_out_of_range():
+    db = FakeDb()
+    await llm.answer(
+        "level 9", call_tool_then("set_level", {"level": 9}), deps(consenting(), db), NOW
+    )
+    assert db.updates == []
+
+
+async def test_set_name_cuts_and_updates_context():
+    db, ctx = FakeDb(), consenting(name="Ola")
+    await llm.answer(
+        "call me K",
+        call_tool_then("set_name", {"name": "  " + "K" * 100 + " "}),
+        deps(ctx, db),
+        NOW,
+    )
+    assert db.updates == [(7, {"preferred_name": "K" * 64})]
+    assert ctx.name == "K" * 64
+
+
+async def test_tools_hidden_without_consent():
+    offered = []
+
+    def respond(messages, info):
+        offered.append([t.name for t in info.function_tools])
+        return ModelResponse(parts=[TextPart("ok")])
+
+    await llm.answer("hi", FunctionModel(respond), deps(), NOW)
+    await llm.answer("hi", FunctionModel(respond), deps(consenting()), NOW)
+    assert offered == [[], ["set_name", "set_level"]]
+
+
+async def test_freellmpool_retries_without_tools_when_none_support_them(fake_pool):
+    # Keyless providers have no verified tool support: freellmpool finds no candidate.
+    no_tools = NoProvidersConfigured("no candidate (provider, model) matched the given filters")
+    pool = fake_pool([no_tools, pool_reply("plain answer")])
+    out = await llm.answer("hi", llm.model(""), deps(consenting()), NOW)
+    assert out == "plain answer"
+    assert "tools" in pool.kwargs[0] and "tools" not in pool.kwargs[1]

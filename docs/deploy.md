@@ -19,8 +19,9 @@ Deploying does **not** move the bot: Telegram keeps sending updates wherever the
    `AWS_PROFILE=<profile>` so the `cdk` and `aws` commands below use it, then
    `npx aws-cdk@2 bootstrap aws://<account>/eu-central-1`.
 3. **Neon:** create project `badminton-bot` in AWS eu-central-1. Apply the schema with the **direct**
-   (non-pooled) URL: `uv run scripts/db_init.py "<direct url>"`. Optionally create a branch `test`
-   for `TEST_DATABASE_URL`.
+   (non-pooled) URL: `uv run scripts/db_init.py "<direct url>"`. It runs every `migrations/*.sql`
+   in name order; all are idempotent, so re-run it after pulling a new migration, before
+   deploying. Optionally create a branch `test` for `TEST_DATABASE_URL`.
 4. **Secrets** (pooled URL for the Lambda). `config.load()` requires the first three;
    `openrouter_api_key` is optional (without it, chat uses only freellmpool's keyless providers):
    ```sh

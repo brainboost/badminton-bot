@@ -2,6 +2,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 from aiogram.exceptions import TelegramBadRequest
+from pydantic_ai.exceptions import FallbackExceptionGroup
 
 from badminton_bot import bot
 
@@ -43,6 +44,33 @@ class FakeChatMessage:
             raise TelegramBadRequest(method=None, message="can't parse entities")
         self.replies.append((text, kwargs))
 
+    async def answer(self, text, **kwargs):
+        self.replies.append((text, kwargs))
+
+
+class FakeDb:
+    def __init__(self):
+        self.added, self.upserted, self.closed = [], [], False
+
+    async def upsert_user(self, **row):
+        self.upserted.append(row)
+        return {**row, "memory_consent": True}
+
+    async def activity(self, user_id, chat_id, kind, *, since=None, limit=5):
+        return []
+
+    async def booking_summary(self, user_id):
+        return None
+
+    async def add_activity(self, user_id, chat_id, kind, content, reply=None):
+        self.added.append((user_id, chat_id, kind, content, reply))
+
+    async def close(self):
+        self.closed = True
+
+
+USER = {"id": 5, "memory_consent": True, "preferred_name": None, "level": None}
+
 
 @pytest.fixture
 def llm_says(monkeypatch):
@@ -59,7 +87,9 @@ def llm_says(monkeypatch):
     monkeypatch.setattr(bot, "ChatActionSender", NS(typing=NoTyping))
 
     def install(reply):
-        async def answer(text, model):
+        async def answer(text, model, deps, now):
+            if isinstance(reply, BaseException):
+                raise reply
             return reply
 
         monkeypatch.setattr(bot.llm, "answer", answer)
@@ -70,12 +100,291 @@ def llm_says(monkeypatch):
 async def test_chat_reply_markdown_becomes_html(llm_says):
     llm_says("**Groq** is fast & free")
     msg = FakeChatMessage("free LLMs?")
-    await bot.chat(msg, llm_model=None)
+    await bot.chat(msg, llm_model=None, db=FakeDb(), user=USER)
     assert msg.replies == [("<b>Groq</b> is fast &amp; free", {})]
 
 
 async def test_chat_reply_falls_back_to_raw_text(llm_says):
     llm_says("**Groq**")
     msg = FakeChatMessage("free LLMs?", reject_html=True)
-    await bot.chat(msg, llm_model=None)
+    await bot.chat(msg, llm_model=None, db=FakeDb(), user=USER)
     assert msg.replies == [("**Groq**", {"parse_mode": None})]
+
+
+async def test_chat_saves_the_turn_after_the_reply(llm_says):
+    llm_says("**Groq**")
+    db, msg = FakeDb(), FakeChatMessage("free LLMs?")
+    await bot.chat(msg, llm_model=None, db=db, user=USER)
+    assert msg.replies and db.added == [(5, 1, "chat", "free LLMs?", "**Groq**")]
+
+
+async def test_chat_answers_when_history_fails_to_load(llm_says, monkeypatch):
+    llm_says("ok")
+
+    async def broken(*args):
+        raise OSError("Neon down")
+
+    monkeypatch.setattr(bot.history, "load", broken)
+    msg = FakeChatMessage("hi")
+    await bot.chat(msg, llm_model=None, db=FakeDb(), user=USER)
+    assert msg.replies == [("ok", {})]
+
+
+async def test_llm_failure_saves_nothing(llm_says):
+    llm_says(FallbackExceptionGroup("all failed", [ValueError("429")]))
+    db, msg = FakeDb(), FakeChatMessage("hi")
+    await bot.chat(msg, llm_model=None, db=db, user=USER)
+    assert db.added == [] and "AI providers" in msg.replies[0][0]
+
+
+async def test_db_middleware_upserts_user_and_closes(monkeypatch):
+    db = FakeDb()
+
+    async def connect(url):
+        assert url == "postgresql://x"
+        return db
+
+    monkeypatch.setattr(bot.Db, "connect", staticmethod(connect))
+    seen = {}
+
+    async def handler(event, data):
+        seen.update(data)
+
+    tg_user = NS(id=5, username="ola", full_name="Ola K", language_code="pl")
+    data = {
+        "database_url": "postgresql://x",
+        "event_from_user": tg_user,
+        "event_chat": NS(id=99, type="group"),
+    }
+    await bot.DbMiddleware()(handler, None, data)
+    assert db.upserted == [
+        {"id": 5, "chat_id": None, "user_name": "ola", "full_name": "Ola K", "lang": "pl"}
+    ]
+    assert seen["db"] is db and seen["user"]["id"] == 5 and db.closed
+
+
+async def test_command_log_saves_the_command_line():
+    db = FakeDb()
+
+    async def handler(event, data):
+        return "handled"
+
+    message = NS(text="/show jutro", chat=NS(id=3))
+    out = await bot.CommandLog()(handler, message, {"db": db, "user": USER})
+    assert out == "handled"
+    assert db.added == [(5, 3, "command", "/show jutro", None)]
+
+
+# --- consent onboarding, /start, /memory, /forgetme ---------------------------------------
+
+
+class Msg:
+    def __init__(self, text="", chat="private", first_name="Kasia"):
+        self.text, self.answers = text, []
+        self.chat = NS(type=chat, id=10)
+        self.from_user = NS(id=5, first_name=first_name, language_code="en")
+        self.reply_to_message = None
+        self.bot = NS(me=_me)
+
+    async def answer(self, text, **kwargs):
+        self.answers.append((text, kwargs))
+
+    async def reply(self, text, **kwargs):
+        self.answers.append((text, kwargs))
+
+
+class Callback:
+    def __init__(self, data, first_name="Kasia"):
+        self.data, self.answered = data, False
+        self.from_user = NS(id=5, first_name=first_name, language_code="en")
+        self.message = Msg(first_name=first_name)
+
+    async def answer(self, *args, **kwargs):
+        self.answered = True
+
+
+class ProfileDb(FakeDb):
+    def __init__(self, **user):
+        super().__init__()
+        self.user = {
+            "id": 5,
+            "memory_consent": None,
+            "preferred_name": None,
+            "level": None,
+            "onboarding": None,
+            **user,
+        }
+        self.updates, self.forgotten = [], []
+
+    async def update_user(self, user_id, **fields):
+        self.updates.append(fields)
+        self.user.update(fields)
+        return dict(self.user)
+
+    async def activity_count(self, user_id):
+        return 12
+
+    async def forget_user(self, user_id):
+        self.forgotten.append(user_id)
+
+
+def buttons(answer):
+    markup = answer[1].get("reply_markup")
+    return [b.callback_data for row in markup.inline_keyboard for b in row] if markup else []
+
+
+def labels(answer):
+    return [b.text for row in answer[1]["reply_markup"].inline_keyboard for b in row]
+
+
+async def test_start_asks_consent_only_while_unanswered():
+    db = ProfileDb()
+    msg = Msg("/start")
+    await bot.start(msg, db=db, user=db.user)
+    assert "Kasia" in msg.answers[0][0]
+    assert buttons(msg.answers[-1]) == ["consent:yes", "consent:no"]
+    answered = Msg("/start")
+    await bot.start(answered, db=db, user={**db.user, "memory_consent": False})
+    assert all(not buttons(a) for a in answered.answers)
+
+
+async def test_consent_yes_asks_for_name_with_telegram_name_button():
+    db, cb = ProfileDb(), Callback("consent:yes")
+    await bot.consent(cb, db=db, user=db.user)
+    assert cb.answered
+    assert db.updates == [{"memory_consent": True, "onboarding": "name"}]
+    (question,) = cb.message.answers
+    assert buttons(question) == ["name:keep"] and "Kasia" in labels(question)[0]
+
+
+async def test_consent_yes_twice_asks_for_the_name_once():
+    db = ProfileDb()
+    prompts = []
+    for _ in range(2):
+        cb = Callback("consent:yes")
+        await bot.consent(cb, db=db, user=db.user)
+        assert cb.answered
+        prompts += cb.message.answers
+    assert len(prompts) == 1
+
+
+async def test_consent_no_stores_nothing_else():
+    db, cb = ProfileDb(), Callback("consent:no")
+    await bot.consent(cb, db=db, user=db.user)
+    assert db.forgotten == [5] and db.updates == []
+    assert "won't remember" in cb.message.answers[0][0]
+
+
+async def test_typed_name_is_cut_stored_and_echoed_escaped():
+    db = ProfileDb(memory_consent=True, onboarding="name")
+    msg = Msg("<b>Kasia & co</b>" + "x" * 100)
+    await bot.typed_name(msg, db=db, user=db.user)
+    stored = db.updates[-1]["preferred_name"]
+    assert len(stored) == 64 and db.updates[-1]["onboarding"] is None
+    text = msg.answers[0][0]
+    assert "&lt;b&gt;Kasia &amp; co&lt;/b&gt;" in text and "<b>Kasia" not in text
+    assert buttons(msg.answers[0]) == [f"level:{n}" for n in range(1, 6)]
+
+
+def test_commands_are_not_taken_as_a_name():
+    waiting = {"memory_consent": True, "onboarding": "name"}
+    assert bot.waiting_for_name(Msg("Kasia"), waiting)
+    assert not bot.waiting_for_name(Msg("/show tomorrow"), waiting)
+    assert not bot.waiting_for_name(Msg("Kasia", chat="group"), waiting)
+    assert not bot.waiting_for_name(Msg("Kasia"), {**waiting, "onboarding": None})
+
+
+async def test_name_keep_uses_telegram_first_name():
+    db = ProfileDb(memory_consent=True, onboarding="name")
+    cb = Callback("name:keep", first_name="Ola")
+    await bot.name_keep(cb, db=db, user=db.user)
+    assert db.updates[-1] == {"preferred_name": "Ola", "onboarding": None}
+
+
+async def test_level_saved_with_consent_and_ignored_without():
+    db = ProfileDb(memory_consent=True, preferred_name="Ola")
+    cb = Callback("level:3")
+    await bot.level(cb, db=db, user=db.user)
+    assert db.updates == [{"level": 3}] and "Ola" in cb.message.answers[0][0]
+    stale = ProfileDb(memory_consent=False)
+    cb = Callback("level:3")
+    await bot.level(cb, db=stale, user=stale.user)
+    assert stale.updates == [] and "don't keep any memory" in cb.message.answers[0][0]
+    assert cb.answered
+
+
+async def test_memory_lists_what_is_stored():
+    db = ProfileDb(memory_consent=True, preferred_name="<Ola>", level=2)
+    msg = Msg("/memory")
+    await bot.memory(msg, db=db, user=db.user)
+    text = msg.answers[0][0]
+    assert "&lt;Ola&gt;" in text and "Level: 2" in text and "12" in text
+
+
+async def test_memory_without_consent_offers_it_again():
+    db = ProfileDb(memory_consent=False)
+    msg = Msg("/memory")
+    await bot.memory(msg, db=db, user=db.user)
+    assert "don't keep any memory" in msg.answers[0][0]
+    assert buttons(msg.answers[-1]) == ["consent:yes", "consent:no"]
+
+
+async def test_forgetme_wipes_everything():
+    db = ProfileDb(memory_consent=True)
+    msg = Msg("/forgetme")
+    await bot.forgetme(msg, db=db, user=db.user)
+    assert db.forgotten == [5] and "erased" in msg.answers[0][0]
+
+
+async def test_first_private_message_asks_consent_once(llm_says):
+    llm_says("hi")
+    db = ProfileDb()
+    first = Msg("hello")
+    await bot.chat(first, llm_model=None, db=db, user=db.user)
+    assert buttons(first.answers[-1]) == ["consent:yes", "consent:no"]
+    assert db.user["onboarding"] == "consent"
+    second = Msg("again")
+    await bot.chat(second, llm_model=None, db=db, user=db.user)
+    assert all(not buttons(a) for a in second.answers)
+
+
+async def test_group_never_gets_the_consent_prompt(llm_says):
+    llm_says("hi")
+    db = ProfileDb()
+    msg = Msg("@blonia_bot hello", chat="group")
+    await bot.chat(msg, llm_model=None, db=db, user=db.user)
+    assert msg.answers and all(not buttons(a) for a in msg.answers)
+    assert db.updates == [] and db.added == []
+
+
+async def test_forgetme_is_not_logged_after_erasing():
+    db = ProfileDb(memory_consent=True)
+    msg = Msg("/forgetme")
+    data = {"db": db, "user": dict(db.user)}
+
+    async def handler(event, d):
+        await bot.forgetme(event, db=d["db"], user=d["user"])
+
+    await bot.CommandLog()(handler, msg, data)
+    assert db.forgotten == [5] and db.added == []
+
+
+async def test_stale_yes_does_not_restart_onboarding():
+    db = ProfileDb(memory_consent=True, preferred_name="Kasia", level=3)
+    cb = Callback("consent:yes")
+    await bot.consent(cb, db=db, user=db.user)
+    assert cb.answered and cb.message.answers == [] and db.updates == []
+
+
+async def test_stale_name_keep_does_not_overwrite_custom_name():
+    db = ProfileDb(memory_consent=True, preferred_name="Kasia K", onboarding=None)
+    cb = Callback("name:keep", first_name="Katarzyna")
+    await bot.name_keep(cb, db=db, user=db.user)
+    assert cb.answered and db.updates == []
+
+
+async def test_later_no_erases_what_was_stored():
+    db = ProfileDb(memory_consent=True, preferred_name="Kasia", level=3)
+    cb = Callback("consent:no")
+    await bot.consent(cb, db=db, user=db.user)
+    assert db.forgotten == [5]

@@ -5,6 +5,8 @@ help = """<b>Komendy</b>
 /show [data] — dostępność kortów (dziś, jutro, piątek, 25.10, 2026-10-25)
 /register — połącz konto TwojTenis (potrzebne do rezerwacji)
 /unreg — odłącz TwojTenis i usuń zapisany token
+/memory — co o Tobie pamiętam
+/forgetme — usuń to
 /help — ta wiadomość"""
 unknown_command = "🤷 Nieznana komenda. Wyślij /help, aby zobaczyć listę."
 llm_unavailable = "🤖 Nie mogę teraz odpowiedzieć: wszyscy dostawcy AI są zajęci. Spróbuj później; komendy, np. /show, nadal działają."
@@ -26,3 +28,21 @@ register_link = """🔐 <b>Połącz TwojTenis</b>
 register_ok = "✅ TwojTenis połączony do {expires}. Potem uruchom ponownie /register."
 register_failed = "❌ Nie udało się połączyć TwojTenis. Link mógł wygasnąć lub zostać już użyty. Uruchom /register, aby dostać nowy."
 unreg_ok = "🗑 Twój token TwojTenis został usunięty."
+consent_ask = """🧠 Czy mam zapamiętywać nasze rozmowy?
+Wtedy pamiętam dzisiejszą rozmowę (albo 5 ostatnich wiadomości), Twoje ostatnie komendy, jak mam się do Ciebie zwracać, Twój poziom i rezerwacje, żeby lepiej Ci pomagać.
+Zobaczysz to przez /memory i w każdej chwili usuniesz przez /forgetme."""
+consent_yes = "✅ Tak, zapamiętuj"
+consent_no = "🙅 Nie, dziękuję"
+consent_off = "👌 Dobrze, niczego nie zapamiętuję. Każda wiadomość jest osobno."
+ask_name = "Jak mam się do Ciebie zwracać?"
+name_keep = "Mów mi {name}"
+ask_level = "Miło mi, {name}! Jaki masz poziom, od 1 (zupełny początkujący) do 5 (zawodowiec)?"
+level_saved = "👍 Jasne, {name}: poziom {level}. Daj znać, jeśli zmieni się Twój poziom albo imię."
+memory_show = """<b>🧠 Co pamiętam</b>
+Imię: {name}
+Poziom: {level}
+Rezerwacje: {bookings}
+Zapisane wiadomości i komendy: {count}
+/forgetme usuwa to wszystko."""
+memory_off = "🧠 Nie przechowuję o Tobie żadnej pamięci."
+forgot = "🗑 Gotowe: historia, imię i poziom usunięte, pamięć wyłączona."
