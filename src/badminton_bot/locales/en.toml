@@ -7,7 +7,7 @@ help = """<b>Commands</b>
 /unreg — disconnect TwojTenis and delete the stored token
 /help — this message"""
 unknown_command = "🤷 Unknown command. Send /help for the list."
-free_text_hint = "I only understand commands for now. Send /help for the list."
+llm_unavailable = "🤖 I can't answer right now: all AI providers are busy. Try again later; commands like /show still work."
 generic_error = "⚠️ Something went wrong. Please try again in a minute."
 expired = "⌛ This button has expired. Please run the command again."
 show_title = "<b>🏸 Courts · {date}</b>"

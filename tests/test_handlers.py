@@ -33,7 +33,7 @@ def fake_db(monkeypatch):
 
     monkeypatch.setattr(handlers.Db, "connect", staticmethod(connect))
     monkeypatch.setattr(
-        handlers.config, "load", lambda: config.Config("t", "s", "postgresql://x", "", "")
+        handlers.config, "load", lambda: config.Config("t", "s", "postgresql://x", "")
     )
     monkeypatch.setattr(handlers.dates, "today", lambda: date(2026, 10, 8))
     return db
@@ -58,3 +58,32 @@ def test_refresh_failure_closes_db_and_raises(fake_db, monkeypatch):
     with pytest.raises(RuntimeError):
         handlers.refresh({}, None)
     assert fake_db.closed
+
+
+@pytest.fixture
+def webhook_env(monkeypatch):
+    monkeypatch.setenv("WORKER_FUNCTION", "worker-fn")
+    monkeypatch.setattr(handlers.config, "load", lambda: config.Config("t", "s3cret", "", ""))
+    calls = []
+
+    class FakeLambda:
+        def invoke(self, **kwargs):
+            calls.append(kwargs)
+
+    monkeypatch.setattr(handlers.boto3, "client", lambda service: FakeLambda())
+    return calls
+
+
+def test_webhook_rejects_wrong_secret(webhook_env):
+    event = {"headers": {"x-telegram-bot-api-secret-token": "nope"}, "body": "{}"}
+    assert handlers.webhook(event, None) == {"statusCode": 401}
+    assert handlers.webhook({"body": "{}"}, None) == {"statusCode": 401}
+    assert webhook_env == []
+
+
+def test_webhook_hands_update_to_worker(webhook_env):
+    event = {"headers": {"x-telegram-bot-api-secret-token": "s3cret"}, "body": '{"update_id": 1}'}
+    assert handlers.webhook(event, None) == {"statusCode": 200}
+    assert webhook_env == [
+        {"FunctionName": "worker-fn", "InvocationType": "Event", "Payload": b'{"update_id": 1}'}
+    ]

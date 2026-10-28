@@ -1,0 +1,77 @@
+"""Free-text answers: free OpenRouter models first, then freellmpool's keyless providers."""
+
+from functools import cache
+
+from freellmpool import AsyncPool, FreeLLMPoolError, Pool
+from pydantic_ai import Agent
+from pydantic_ai.exceptions import ModelAPIError
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, UserPromptPart
+from pydantic_ai.models import Model
+from pydantic_ai.models.fallback import FallbackModel
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.models.openrouter import OpenRouterModel
+from pydantic_ai.providers.openrouter import OpenRouterProvider
+from pydantic_ai.settings import ModelSettings
+
+TIMEOUT_S = 60
+MAX_TOKENS = 1000
+# ponytail: free models come and go; refresh from https://openrouter.ai/api/v1/models when one
+# disappears. openrouter/free (the Free Models Router) picks any free model, so it goes last.
+OPENROUTER_MODELS = (
+    "google/gemma-4-31b-it:free",
+    "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "openrouter/free",
+)
+
+agent = Agent(
+    name="chat",
+    instructions=(
+        "You are the assistant of a badminton group that plays at Błonia Sport in Kraków. "
+        "Answer briefly and to the point, in the language of the question. "
+        "Write plain text: no Markdown, no HTML. "
+        "If you don't know something, say so instead of guessing."
+    ),
+    # Per-request timeout, so a hung provider falls through to the next one.
+    model_settings=ModelSettings(request_timeout=TIMEOUT_S, max_tokens=MAX_TOKENS),
+)
+
+
+@cache
+def _pool() -> Pool:
+    # env={}: only keyless providers (Pollinations, LLM7, OVH, ...), whatever keys the host has.
+    # It keeps quota/stats under ~/.config/freellmpool; Lambda sets HOME=/tmp.
+    return Pool.from_default_config(env={})
+
+
+async def _freellmpool(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+    """FunctionModel body: Pydantic AI messages -> freellmpool's own failover. Text only."""
+    chat = [{"role": "system", "content": info.instructions}] if info.instructions else []
+    for message in messages:
+        for part in message.parts:
+            if isinstance(part, UserPromptPart) and isinstance(part.content, str):
+                chat.append({"role": "user", "content": part.content})
+            elif isinstance(part, TextPart):
+                chat.append({"role": "assistant", "content": part.content})
+    try:
+        # A new AsyncPool per call: its HTTP client belongs to the current event loop.
+        async with AsyncPool(_pool()) as pool:
+            reply = await pool.achat(chat, max_tokens=MAX_TOKENS, timeout=TIMEOUT_S)
+    except FreeLLMPoolError as e:
+        raise ModelAPIError(model_name="freellmpool", message=str(e)) from e
+    return ModelResponse(
+        parts=[TextPart(reply.text)], model_name=f"{reply.provider_id}/{reply.model}"
+    )
+
+
+def model(openrouter_api_key: str) -> Model:
+    freellmpool = FunctionModel(_freellmpool, model_name="freellmpool")
+    if not openrouter_api_key:
+        return FallbackModel(freellmpool)
+    openrouter = OpenRouterProvider(api_key=openrouter_api_key)
+    return FallbackModel(
+        *(OpenRouterModel(name, provider=openrouter) for name in OPENROUTER_MODELS), freellmpool
+    )
+
+
+async def answer(text: str, model: Model) -> str:
+    return (await agent.run(text, model=model)).output
