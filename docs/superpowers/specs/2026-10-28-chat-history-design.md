@@ -116,7 +116,9 @@ async def forget(db, user_id: int) -> None
   "The user prefers to be called Ola. Level 2 of 5 (1 beginner, 5 pro). Recent commands: …".
   Instruction to the model: address the user by name, politely; pitch answers to the level.
 - `llm.answer(text, model, ctx)`; the freellmpool adapter already forwards instructions and
-  history turns.
+  history turns, and is extended to pass tool definitions and tool calls/results (freellmpool's
+  `achat(tools=...)`), so the profile tools, and later agentic RAG tools, work on the last fallback
+  too (best-effort: keyless models vary in tool-calling quality).
 
 ### 4.4 Where it hooks in (`bot.py`)
 
