@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from aws_cdk import Duration, Stack, TimeZone
+from aws_cdk import CfnOutput, Duration, Stack, TimeZone
 from aws_cdk import aws_cloudwatch as cw
 from aws_cdk import aws_cloudwatch_actions as cw_actions
 from aws_cdk import aws_iam as iam
@@ -60,8 +60,31 @@ class BotStack(Stack):
             target=targets.LambdaInvoke(refresh),
         )
 
+        # Up to 4 models x 60 s LLM timeout, plus Telegram calls.
+        worker = function("Worker", "worker", 300)
+        # Not retried: replies and bookings are side effects; the user can resend.
+        worker.configure_async_invoke(retry_attempts=0)
+        # freellmpool keeps quota/stats under ~/.config; /tmp is Lambda's only writable path.
+        worker.add_environment("HOME", "/tmp")
+
+        webhook = function("Webhook", "webhook", 10, memory=256)
+        webhook.add_environment("WORKER_FUNCTION", worker.function_name)
+        worker.grant_invoke(webhook)
+        # Public by design: Telegram can't sign requests; the handler checks the secret token.
+        url = webhook.add_function_url(auth_type=lambda_.FunctionUrlAuthType.NONE)
+        CfnOutput(self, "WebhookUrl", value=url.url)
+
         topic = sns.Topic(self, "Alarms")
         topic.add_subscription(subs.EmailSubscription(alarm_email))
+        for fn in (worker, webhook):
+            fn.metric_errors(period=Duration.hours(1)).create_alarm(
+                self,
+                f"{fn.node.id}Failing",
+                threshold=1,
+                evaluation_periods=1,
+                comparison_operator=cw.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+                treat_missing_data=cw.TreatMissingData.NOT_BREACHING,
+            ).add_alarm_action(cw_actions.SnsAction(topic))
         # Three failed runs in an hour = the schedule cache is going stale.
         refresh.metric_errors(period=Duration.hours(1)).create_alarm(
             self,

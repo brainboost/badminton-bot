@@ -1,12 +1,50 @@
-"""Lambda entry points: refresh (EventBridge). Webhook and worker come with the bot features."""
+"""Lambda entry points: webhook (Function URL), worker (async invoke), refresh (EventBridge)."""
 
 import asyncio
+import hmac
 import logging
+import os
 
-from . import config, dates, schedule, twojtenis
+import boto3
+
+from . import bot, config, dates, llm, schedule, twojtenis
 from .db import Db
 
 log = logging.getLogger(__name__)
+
+
+def webhook(event, context):
+    """Check Telegram's secret, hand the update to the worker, ack at once."""
+    secret = (event.get("headers") or {}).get("x-telegram-bot-api-secret-token", "")
+    if not hmac.compare_digest(secret, config.load().webhook_secret):
+        return {"statusCode": 401}
+    # Async invoke: AWS queues it for us; Telegram gets its 200 before the LLM even starts.
+    boto3.client("lambda").invoke(
+        FunctionName=os.environ["WORKER_FUNCTION"],
+        InvocationType="Event",
+        Payload=event["body"].encode(),
+    )
+    return {"statusCode": 200}
+
+
+def worker(event, context):
+    asyncio.run(_work(event))
+
+
+async def _work(update: dict) -> None:
+    cfg = config.load()
+    # A new Bot per invocation: its HTTP session belongs to this invocation's event loop.
+    telegram = bot.bot(cfg.bot_token)
+    try:
+        await bot.dp.feed_raw_update(
+            telegram,
+            update,
+            database_url=cfg.database_url,
+            llm_model=llm.model(cfg.openrouter_api_key),
+        )
+    finally:
+        await telegram.session.close()
+    log.info("update handled", extra={"update_id": update.get("update_id")})
 
 
 def refresh(event, context):

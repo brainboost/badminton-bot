@@ -7,7 +7,7 @@ help = """<b>Komendy</b>
 /unreg — odłącz TwojTenis i usuń zapisany token
 /help — ta wiadomość"""
 unknown_command = "🤷 Nieznana komenda. Wyślij /help, aby zobaczyć listę."
-free_text_hint = "Na razie rozumiem tylko komendy. Wyślij /help, aby zobaczyć listę."
+llm_unavailable = "🤖 Nie mogę teraz odpowiedzieć: wszyscy dostawcy AI są zajęci. Spróbuj później; komendy, np. /show, nadal działają."
 generic_error = "⚠️ Coś poszło nie tak. Spróbuj ponownie za minutę."
 expired = "⌛ Ten przycisk wygasł. Uruchom komendę ponownie."
 show_title = "<b>🏸 Korty · {date}</b>"

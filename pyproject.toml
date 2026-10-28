@@ -11,8 +11,10 @@ requires-python = ">=3.13"
 dependencies = [
     "aiogram>=3.31.0",
     "boto3>=1.43.114",
+    "freellmpool>=0.13.0",
     "httpx>=0.28.1",
     "psycopg[binary]>=3.3.6",
+    "pydantic-ai-slim[openrouter]>=2.63.0",
     "twojtenis-mcp",
     "tzdata>=2026.5",
 ]

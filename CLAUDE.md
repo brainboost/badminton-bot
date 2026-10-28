@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Status
 
-Python rewrite in progress. Shipped: the schedule refresh job (`handlers.refresh` Lambda, EventBridge every 30 min 07:00–22:30 Warsaw, writes `club_schedules` in Neon; CDK in `infra/`, runbook `docs/deploy.md`). Not yet: Telegram webhook/worker, commands, n8n data migration (plan `docs/superpowers/plans/2026-10-07-platform-core.md`). Goal: one Telegram bot combining the **QA chatbot** (badminton knowledge assistant with RAG) and the **court reservation assistant** (TwojTenis.pl bookings at Błonia Sport, Kraków), replacing the n8n implementation.
+Python rewrite in progress. Shipped: the schedule refresh job (`handlers.refresh` Lambda, EventBridge every 30 min 07:00–22:30 Warsaw, writes `club_schedules` in Neon; CDK in `infra/`, runbook `docs/deploy.md`); Telegram webhook (`handlers.webhook`, Function URL) → async-invoked `handlers.worker` running the aiogram dispatcher in `bot.py`: `/show` and free-text chat (`llm.py`, Pydantic AI `FallbackModel`: free OpenRouter models → freellmpool keyless providers). Not yet: chat history, other commands, n8n data migration (plan `docs/superpowers/plans/2026-10-07-platform-core.md`). Goal: one Telegram bot combining the **QA chatbot** (badminton knowledge assistant with RAG) and the **court reservation assistant** (TwojTenis.pl bookings at Błonia Sport, Kraków), replacing the n8n implementation.
 
 ## Commands
 
@@ -23,6 +23,8 @@ uv run pytest -m integration           # needs TEST_DATABASE_URL (disposable Pos
 uv run pytest -m live                  # hits the real TwojTenis API
 uv run ruff check && uv run ruff format --check
 uv run scripts/build_lambda.py         # build/lambda for CDK
+uv run scripts/set_webhook.py <url>    # manual; moves the SSM bot's traffic (cutover for prod)
+uv run python -m badminton_bot.bot     # local long polling, test bot token
 npx aws-cdk@2 deploy                   # alarm_email in ~/.cdk.json, see docs/deploy.md
 ```
 

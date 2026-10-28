@@ -26,7 +26,7 @@ This document fixes the cross-cutting decisions for all of them and details sub-
 
 | # | Sub-project | Scope |
 |---|---|---|
-| 1 | **Platform core** (this spec) | CDK stack, webhook → SQS → worker, storage, i18n, slash routing, `/start /help /register /unreg /show`, schedule cache refresh, data migration, cutover |
+| 1 | **Platform core** (this spec) | CDK stack, webhook → async-invoked worker, storage, i18n, slash routing, `/start /help /register /unreg /show`, schedule cache refresh, data migration, cutover |
 | 2 | Reservations | `/book /list /delete /deleteall /play /noshow`, HITL confirmations |
 | 3 | NLU | voice transcription, text classifier (command vs talk), NLP command parser, NLU evals |
 | 4 | QA agent | RAG ingestion (contextual/semantic chunking), pgvector retrieval, web/wiki tools, chat memory, guardrails, QA evals |
@@ -36,13 +36,13 @@ This document fixes the cross-cutting decisions for all of them and details sub-
 
 | Area | Decision | Rationale |
 |---|---|---|
-| Runtime topology | Webhook Lambda → SQS FIFO → worker Lambda; EventBridge Scheduler → refresh Lambda | Fast webhook ack; per-chat ordering; retries/DLQ; all within always-free |
+| Runtime topology | Webhook Lambda → async invoke (`InvocationType=Event`) → worker Lambda; EventBridge Scheduler → refresh Lambda | Fast webhook ack; no queue to pay for or poll (an SQS trigger long-polls even when idle and eats the 1M free requests); no per-chat ordering (accepted, 2026-10-28) |
 | IaC | AWS CDK (Python), single stage `prod` (`dev` added later for experiments) | Same as reference repo `brainboost/chatgpt-telegram-bot` |
 | Lambda | Python 3.13 runtime, one zip asset (dependencies + package; boto3 comes from the runtime), three handlers | Code stays 3.13-compatible (local dev on 3.14) |
 | Secrets | SSM Parameter Store SecureString | Free (Secrets Manager costs $0.40/secret/month) |
 | Telegram | aiogram 3 used as typed Bot API client only (no dispatcher/polling) | Typed models, no framework magic |
 | Agent/LLM framework | Pydantic AI; `pydantic-evals` for evals | Provider-agnostic, structured output, built-in fallback |
-| LLM providers | `FallbackModel` chain: Gemini API (free tier) → Ollama Cloud → local Ollama via Cloudflare Tunnel; configured per task | Works without LAN; LAN used when available |
+| LLM providers | `FallbackModel` chain: free OpenRouter models → `openrouter/free` → freellmpool keyless providers (Pollinations, LLM7, OVH, …) (2026-10-28) | Free; Bedrock dropped: not allowed on the account |
 | Embeddings | Pinned to **one** provider/model, no fallback | Vectors from different models are not interchangeable |
 | Relational store | Neon Postgres (free tier) + pgvector | Always-free, SQL from n8n ports nearly 1:1, one store for vectors |
 | Hot/ephemeral store | DynamoDB single table with TTL | Zero cold start, native TTL, always-free |
@@ -57,10 +57,10 @@ Telegram ──POST──▶ webhook Lambda (Function URL)
                      │ verify X-Telegram-Bot-Api-Secret-Token (else 401)
                      │ callback_query → answerCallbackQuery immediately
                      ▼
-                   SQS FIFO (MessageGroupId=chat_id, MessageDeduplicationId=update_id)
-                     │ maxReceiveCount=3 → DLQ (CloudWatch alarm → SNS email)
+                   async invoke (Lambda's internal queue; 0 retries)
+                     │ worker errors → CloudWatch alarm → SNS email
                      ▼
-                   worker Lambda (batch size 1, timeout 5 min)
+                   worker Lambda (timeout 5 min)
                      ├─ Neon Postgres
                      ├─ DynamoDB bot-state
                      ├─ TwojTenis (library) + Auth0 /oauth/token (code exchange)
@@ -70,12 +70,12 @@ EventBridge Scheduler (*/20 07-21 Europe/Warsaw) ──▶ refresh Lambda ──
 ```
 
 Settings:
-- Worker timeout 5 min; SQS visibility timeout 30 min (≥ 6× function timeout).
+- Worker timeout 5 min.
 - Each LLM call has its own timeout (~90 s) so a hung provider falls through to the next one.
 - Worker sends the `typing` chat action every 4 s while processing.
 - Memory 512 MB. At an average of 30 s per message, the 400k GB-s free tier covers ~26k messages/month.
 - Cold start of 3–5 s after idle is accepted; no SnapStart/provisioned concurrency.
-- FIFO per-chat ordering means a second message from the same chat waits for the first. Intended: no confirm/cancel races.
+- No per-chat ordering: two quick messages may be handled in parallel. Confirm/cancel stays safe because pending items are single-use (`DeleteItem` with `ReturnValues=ALL_OLD`).
 
 ## 5. Code layout
 
@@ -175,14 +175,14 @@ Every authenticated TwojTenis call goes through `twojtenis.py`, which reads `tt#
 | Failure | Behaviour |
 |---|---|
 | Exception in worker | Structured JSON log with `update_id`, `chat_id`; reply `generic_error` in user language; **ack** the message (no retry, so side effects are never repeated) |
-| Transient infra error (Neon connect, DynamoDB throttle) before any side effect | Raise → SQS retry (max 3) → DLQ |
+| Crash outside the update handlers | Lambda error → CloudWatch alarm → SNS email; the update is dropped (no retries) |
 | Duplicate delivery | Dedup item skips it |
 | TwojTenis token missing/expired/401 | Start the `/register` flow (§7.4) |
 | TwojTenis down / 5xx | `twojtenis_unavailable` reply; bulk operations report per-slot results |
 | LLM error/timeout | Next provider in `FallbackModel`; all failed → `llm_unavailable`; slash commands keep working |
 | Refresh failure | Lambda async retry ×2; stale cache acceptable, visible via footer timestamp |
 | Telegram 429 | Honour `retry_after` once |
-| DLQ not empty | CloudWatch alarm → SNS email |
+| Worker/webhook Lambda errors | CloudWatch alarm → SNS email |
 
 Rule: a side-effecting step never retries automatically. Idempotency comes only from dedup and single-use confirmations.
 

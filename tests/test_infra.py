@@ -16,13 +16,33 @@ def test_stack():
         )
     )
 
-    template.resource_count_is("AWS::Lambda::Function", 1)
+    template.resource_count_is("AWS::Lambda::Function", 3)
+    template.has_resource_properties(
+        "AWS::Lambda::Function",
+        {
+            "Handler": "badminton_bot.handlers.worker",
+            "Timeout": 300,
+            "Environment": {"Variables": Match.object_like({"HOME": "/tmp"})},
+        },
+    )
+    template.has_resource_properties(
+        "AWS::Lambda::Function",
+        {
+            "Handler": "badminton_bot.handlers.webhook",
+            "Environment": {"Variables": Match.object_like({"WORKER_FUNCTION": Match.any_value()})},
+        },
+    )
+    template.has_resource_properties("AWS::Lambda::Url", {"AuthType": "NONE"})
+    template.has_output("WebhookUrl", {})
     template.has_resource_properties(
         "AWS::Lambda::Function",
         {"Runtime": "python3.13", "Handler": "badminton_bot.handlers.refresh", "Timeout": 300},
     )
     # A failed run is not retried: the next one is 30 minutes away.
-    template.has_resource_properties("AWS::Lambda::EventInvokeConfig", {"MaximumRetryAttempts": 0})
+    # Refresh and worker: no async retries.
+    template.resource_properties_count_is(
+        "AWS::Lambda::EventInvokeConfig", {"MaximumRetryAttempts": 0}, 2
+    )
     template.has_resource_properties(
         "AWS::Scheduler::Schedule",
         {
