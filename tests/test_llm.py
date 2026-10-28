@@ -1,5 +1,8 @@
+import json
+
 import pytest
 from freellmpool import AllProvidersExhausted, Reply
+from pydantic_ai import Agent
 from pydantic_ai.exceptions import FallbackExceptionGroup, ModelHTTPError
 from pydantic_ai.messages import ModelResponse, TextPart
 from pydantic_ai.models.fallback import FallbackModel
@@ -33,7 +36,9 @@ def test_model_chain():
 
 class FakePool:
     def __init__(self, result):
-        self.result, self.chats = result, []
+        # A list scripts one reply per call.
+        self.results = list(result) if isinstance(result, list) else None
+        self.result, self.chats, self.kwargs = result, [], []
 
     def __call__(self, pool):  # stands in for the AsyncPool class
         return self
@@ -46,9 +51,11 @@ class FakePool:
 
     async def achat(self, chat, **kwargs):
         self.chats.append(chat)
-        if isinstance(self.result, Exception):
-            raise self.result
-        return self.result
+        self.kwargs.append(kwargs)
+        result = self.results.pop(0) if self.results is not None else self.result
+        if isinstance(result, Exception):
+            raise result
+        return result
 
 
 @pytest.fixture
@@ -74,3 +81,37 @@ async def test_freellmpool_exhausted_is_a_model_failure(fake_pool):
     fake_pool(AllProvidersExhausted([("pollinations/fast", "429")]))
     with pytest.raises(FallbackExceptionGroup):
         await llm.answer("Court length?", llm.model(""))
+
+
+def pool_reply(text="", tool_calls=None):
+    message = {"role": "assistant", "content": text or None}
+    if tool_calls:
+        message["tool_calls"] = tool_calls
+    return Reply(text=text, provider_id="p", model="m", raw={}, message=message)
+
+
+async def test_freellmpool_runs_a_tool_round_trip(fake_pool):
+    call = {"id": "c1", "type": "function", "function": {"name": "echo", "arguments": '{"x": 2}'}}
+    pool = fake_pool([pool_reply(tool_calls=[call]), pool_reply("done")])
+    agent = Agent(FunctionModel(llm._freellmpool), name="tools")
+
+    @agent.tool_plain
+    def echo(x: int) -> int:
+        """Multiply by ten."""
+        return x * 10
+
+    assert (await agent.run("go")).output == "done"
+    (tool,) = pool.kwargs[0]["tools"]
+    assert tool["type"] == "function" and tool["function"]["name"] == "echo"
+    assert tool["function"]["parameters"]["properties"]["x"]["type"] == "integer"
+    second = pool.chats[1]
+    assert second[-2]["role"] == "assistant"
+    assert second[-2]["tool_calls"][0]["id"] == "c1"
+    assert json.loads(second[-2]["tool_calls"][0]["function"]["arguments"]) == {"x": 2}
+    assert second[-1] == {"role": "tool", "tool_call_id": "c1", "content": "20"}
+
+
+async def test_freellmpool_without_tools_sends_no_tools_key(fake_pool):
+    pool = fake_pool(pool_reply("hi"))
+    await llm.answer("hello", llm.model(""))
+    assert "tools" not in pool.kwargs[0]
