@@ -7,7 +7,7 @@ import os
 
 import boto3
 
-from . import bot, config, dates, llm, schedule, twojtenis
+from . import config, dates, schedule, twojtenis
 from .db import Db
 
 log = logging.getLogger(__name__)
@@ -32,6 +32,9 @@ def worker(event, context):
 
 
 async def _work(update: dict) -> None:
+    # Imported here: aiogram + Pydantic AI take ~7 s to import, the webhook must not pay that.
+    from . import bot, llm
+
     cfg = config.load()
     # A new Bot per invocation: its HTTP session belongs to this invocation's event loop.
     telegram = bot.bot(cfg.bot_token)
