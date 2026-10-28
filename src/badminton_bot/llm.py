@@ -14,7 +14,7 @@ from pydantic_ai.providers.openrouter import OpenRouterProvider
 from pydantic_ai.settings import ModelSettings
 
 TIMEOUT_S = 60
-MAX_TOKENS = 1000
+MAX_TOKENS = 800  # ~3-4k chars: under Telegram's 4096 per message
 # ponytail: free models come and go; refresh from https://openrouter.ai/api/v1/models when one
 # disappears. openrouter/free (the Free Models Router) picks any free model, so it goes last.
 OPENROUTER_MODELS = (
@@ -28,7 +28,7 @@ agent = Agent(
     instructions=(
         "You are the assistant of a badminton group that plays at Błonia Sport in Kraków. "
         "Answer briefly and to the point, in the language of the question. "
-        "Write plain text: no Markdown, no HTML. "
+        "Format for a chat message: short paragraphs, simple Markdown (bold, lists) only. "
         "If you don't know something, say so instead of guessing."
     ),
     # Per-request timeout, so a hung provider falls through to the next one.
