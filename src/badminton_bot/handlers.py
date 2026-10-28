@@ -4,10 +4,11 @@ import asyncio
 import hmac
 import logging
 import os
+from datetime import UTC, datetime
 
 import boto3
 
-from . import config, dates, schedule, twojtenis
+from . import config, dates, history, schedule, twojtenis
 from .db import Db
 
 log = logging.getLogger(__name__)
@@ -59,5 +60,6 @@ async def _refresh() -> None:
     try:
         rows = await schedule.refresh(db, twojtenis.schedule_fetcher(), dates.today())
         log.info("schedule refreshed", extra={"rows": rows})
+        await db.delete_old_activity(datetime.now(UTC) - history.RETENTION)
     finally:
         await db.close()

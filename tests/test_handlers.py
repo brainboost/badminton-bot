@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -18,6 +18,9 @@ class FakeDb:
 
     async def delete_past_schedule(self, today):
         pass
+
+    async def delete_old_activity(self, before):
+        self.activity_before = before
 
     async def close(self):
         self.closed = True
@@ -48,6 +51,8 @@ def test_refresh_writes_eight_days(fake_db, monkeypatch, schedule_response):
     handlers.refresh({}, None)
     assert len(fake_db.upserts) == 8
     assert fake_db.closed
+    age = datetime.now(UTC) - fake_db.activity_before
+    assert timedelta(days=30) <= age < timedelta(days=30, minutes=1)
 
 
 def test_refresh_failure_closes_db_and_raises(fake_db, monkeypatch):
