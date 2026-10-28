@@ -90,8 +90,8 @@ class UserContext:
     name: str | None          # preferred_name if consent, else None
     level: int | None
     bookings: str | None      # one line, e.g. "3 bookings via the bot, last: 2026-10-25 Badminton 2 18:00"
-    commands: list[str]       # last 5 command lines in this chat, oldest first
-    turns: list[tuple[str, str]]  # (question, reply), oldest first
+    commands: list[str]       # last 5 command lines, oldest first: "[2026-10-28 13:50] /show jutro"
+    turns: list[tuple[str, str, str]]  # (stamp, question, reply), oldest first
 
 async def load(db, user: dict, chat_id: int, today: date) -> UserContext
 async def save_turn(db, user_id: int, chat_id: int, question: str, reply: str) -> None
@@ -108,6 +108,12 @@ async def forget(db, user_id: int) -> None
   model gets tools only for the rare profile updates (§4.5 step 6).
 
 ### 4.3 Using it in the LLM call (`llm.py`)
+
+- **Timestamps** let the model reconstruct the order of events. Format `[YYYY-MM-DD HH:MM]`,
+  Europe/Warsaw local time (sortable as text), from `user_activity.created`. They go in front of
+  every past question, every command line and the current question; never on the bot's replies
+  (so the model doesn't start writing them). Instruction: "Messages start with their time
+  [YYYY-MM-DD HH:MM, Warsaw]; don't write timestamps in your reply."
 
 - `turns` become Pydantic AI `message_history` (`ModelRequest(UserPromptPart)` /
   `ModelResponse(TextPart)` pairs), so every model in the fallback chain sees them as real turns.

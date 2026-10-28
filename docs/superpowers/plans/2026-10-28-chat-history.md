@@ -16,6 +16,7 @@
 - History context: `kind='chat'` rows for `(user_id, chat_id)` created today in Europe/Warsaw (`dates.WARSAW`); if none, the last 5. Oldest first.
 - Command context: last 5 `kind='command'` rows for `(user_id, chat_id)`, oldest first.
 - Each `content`/`reply` cut to 1 000 characters when loaded.
+- Timestamps shown to the model: `[YYYY-MM-DD HH:MM]` in Europe/Warsaw local time (`history.stamp`), on past questions, command lines and the current question; never on bot replies.
 - Level is an integer 1–5 (1 = total beginner, 5 = pro). DB `CHECK (level BETWEEN 1 AND 5)`.
 - Consent and onboarding prompts only in private chats (`message.chat.type == "private"`).
 - Commands: `/start`, `/help`, `/memory`, `/forgetme`. No `/name`, no `/level`.
@@ -138,7 +139,8 @@ async def test_delete_old_activity(db):
 **Interfaces:**
 - Consumes: Task 1 `Db` methods; `dates.WARSAW`.
 - Produces:
-  - `@dataclass UserContext: consent: bool; name: str | None; level: int | None; bookings: str | None; commands: list[str]; turns: list[tuple[str, str]]` with `UserContext.empty()` → `consent=False`, everything else empty/None.
+  - `@dataclass UserContext: consent: bool; name: str | None; level: int | None; bookings: str | None; commands: list[str]; turns: list[tuple[str, str, str]]` with `UserContext.empty()` → `consent=False`, everything else empty/None. `turns` items are `(stamp, question, reply)`; `commands` items are `"{stamp} {line}"`.
+  - `stamp(dt: datetime) -> str` → `"[2026-10-28 14:05]"` (Warsaw local).
   - `async load(db, user: dict, chat_id: int, now: datetime) -> UserContext` — `user` is the `users` row.
   - `async save_turn(db, user: dict, chat_id: int, question: str, reply: str) -> None`
   - `async save_command(db, user: dict, chat_id: int, line: str) -> None`
@@ -151,11 +153,16 @@ async def test_delete_old_activity(db):
 async def test_no_consent_loads_and_saves_nothing(): ...
     # user {"id": 1, "memory_consent": None}: load → UserContext.empty(); save_turn/save_command → no add_activity calls
 async def test_today_turns_oldest_first(): ...
-    # rows created today in Warsaw → turns == [("q1","a1"), ("q2","a2")]
+    # rows created today in Warsaw → turns == [("[2026-10-28 09:00]","q1","a1"), ("[2026-10-28 09:05]","q2","a2")]
 async def test_no_turns_today_falls_back_to_last_five(): ...
     # 'since' query returns []; the limit=5 query is used
 async def test_warsaw_day_boundary(): ...
     # now = 2026-10-28 00:30 Warsaw; `since` passed to db.activity == 2026-10-27 23:00 UTC (midnight Warsaw, CET)
+def test_stamp_is_warsaw_local_and_sortable():
+    assert history.stamp(datetime(2026, 10, 28, 13, 5, tzinfo=UTC)) == "[2026-10-28 14:05]"  # CET
+    assert history.stamp(datetime(2026, 7, 1, 12, 0, tzinfo=UTC)) == "[2026-07-01 14:00]"   # CEST
+async def test_commands_carry_stamps(): ...
+    # command row "/show jutro" created 2026-10-28 12:50 UTC → commands == ["[2026-10-28 13:50] /show jutro"]
 async def test_long_rows_are_cut(): ...
     # 3000-char reply → len == MAX_CHARS
 async def test_profile_and_bookings_line(): ...
@@ -216,10 +223,10 @@ async def test_freellmpool_without_tools_sends_no_tools_key(fake_pool): ...
   - `@dataclass ChatDeps: ctx: history.UserContext; db: Any; user_id: int`
   - `agent = Agent(..., deps_type=ChatDeps)`; dynamic `@agent.instructions` → `profile_instructions(ctx: UserContext) -> str` (pure function, tested directly), empty string when `ctx.consent` is false.
   - Tools (`@agent.tool`, hidden unless `ctx.consent` via the tool's `prepare`): `set_name(name: str) -> str` (strip, cut to `history.NAME_MAX`, `db.update_user(preferred_name=…)`, also updates `ctx.name`), `set_level(level: int) -> str` (1–5 else return an error string the model can relay; `db.update_user(level=…)`).
-  - `async answer(text: str, model: Model, deps: ChatDeps) -> str` — passes `message_history` built from `deps.ctx.turns` (`ModelRequest([UserPromptPart(q)])`, `ModelResponse([TextPart(a)])` per pair).
+  - `async answer(text: str, model: Model, deps: ChatDeps, now: datetime) -> str` — passes `message_history` built from `deps.ctx.turns` (`ModelRequest([UserPromptPart(f"{stamp} {q}")])`, `ModelResponse([TextPart(a)])` per turn); the current question is sent as `f"{history.stamp(now)} {text}"`.
 
 `profile_instructions` copy (exact, English, joined with spaces, parts omitted when empty):
-`"The user prefers to be called {name}; address them by name, politely."` · `"Their playing level is {level} of 5 (1 = total beginner, 5 = pro); pitch advice to it."` · `"Their bookings: {bookings}."` · `"Their recent commands: {', '.join(commands)}."` · and, with consent, always: `"If they ask to be called differently or say their level changed, use set_name or set_level."`
+`"The user prefers to be called {name}; address them by name, politely."` · `"Their playing level is {level} of 5 (1 = total beginner, 5 = pro); pitch advice to it."` · `"Their bookings: {bookings}."` · `"Their recent commands: {', '.join(commands)}."` · always (also without consent, since the current question is stamped): `"Messages start with their time [YYYY-MM-DD HH:MM, Warsaw]; don't write timestamps in your reply."` · and, with consent, always: `"If they ask to be called differently or say their level changed, use set_name or set_level."`
 
 - [ ] **Step 1: Write failing tests:**
 
@@ -228,11 +235,13 @@ def test_profile_instructions():
     ctx = UserContext(consent=True, name="Ola", level=2, bookings=None, commands=["/show jutro"], turns=[])
     text = llm.profile_instructions(ctx)
     assert "called Ola" in text and "level is 2 of 5" in text and "/show jutro" in text
-    assert llm.profile_instructions(UserContext.empty()) == ""
+    assert "don't write timestamps" in llm.profile_instructions(UserContext.empty())
+    assert "called" not in llm.profile_instructions(UserContext.empty())
 
 async def test_history_turns_reach_the_model():
-    # FunctionModel that records `messages`; ctx.turns=[("q1","a1")]
-    # assert the model saw UserPromptPart "q1", TextPart "a1", then the new question
+    # FunctionModel that records `messages`; ctx.turns=[("[2026-10-28 09:00]","q1","a1")], now=2026-10-28 08:30 UTC
+    # assert the model saw UserPromptPart "[2026-10-28 09:00] q1", TextPart "a1" (no stamp),
+    # then UserPromptPart "[2026-10-28 09:30] <question>"
 
 async def test_set_level_tool_updates_db():
     # FunctionModel: 1st call returns ToolCallPart("set_level", {"level": 4}), 2nd returns text
@@ -257,7 +266,7 @@ async def test_tools_hidden_without_consent():
 - Produces:
   - Outer middleware on `dp.update` (`DbMiddleware`): opens `Db.connect(database_url)`, upserts the user from `event_from_user` (`lang_of`, `chat_id` only for private chats), puts `db` and `user` (the row) into handler data, closes the connection in `finally`. Handlers take `db: Db, user: dict`; `show_command` stops connecting itself.
   - Command logging: middleware on `router.message` for text starting with `/`: after the handler, `history.save_command(db, user, chat.id, message.text)`.
-  - `chat`: `ctx = await history.load(...)` (on exception: log warning, `UserContext.empty()`), `llm.answer(text, llm_model, ChatDeps(ctx, db, user["id"]))`, reply, then `history.save_turn(...)` (on exception: log). Nothing saved when the LLM fails.
+  - `chat`: `ctx = await history.load(...)` (on exception: log warning, `UserContext.empty()`), `llm.answer(text, llm_model, ChatDeps(ctx, db, user["id"]), now)`, reply, then `history.save_turn(...)` (on exception: log). Nothing saved when the LLM fails.
   - `handlers._refresh` also calls `db.delete_old_activity(now - history.RETENTION)`.
 
 - [ ] **Step 1: Write failing tests:** chat saves the turn after the reply (fake db, fake llm); chat with failing `history.load` still answers; LLM failure saves nothing; refresh calls `delete_old_activity` (extend `FakeDb` in `tests/test_handlers.py`).
