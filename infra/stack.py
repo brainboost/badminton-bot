@@ -1,10 +1,11 @@
 from pathlib import Path
 
-from aws_cdk import CfnOutput, Duration, Stack, TimeZone
+from aws_cdk import CfnOutput, Duration, RemovalPolicy, Stack, TimeZone
 from aws_cdk import aws_cloudwatch as cw
 from aws_cdk import aws_cloudwatch_actions as cw_actions
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as lambda_
+from aws_cdk import aws_s3 as s3
 from aws_cdk import aws_scheduler as scheduler
 from aws_cdk import aws_scheduler_targets as targets
 from aws_cdk import aws_sns as sns
@@ -73,6 +74,17 @@ class BotStack(Stack):
         # Public by design: Telegram can't sign requests; the handler checks the secret token.
         url = webhook.add_function_url(auth_type=lambda_.FunctionUrlAuthType.NONE)
         CfnOutput(self, "WebhookUrl", value=url.url)
+
+        # Source files of ingested documents. No grants: only the maintainer's profile writes it.
+        bucket = s3.Bucket(
+            self,
+            "KnowledgeOriginals",
+            block_public_access=s3.BlockPublicAccess.BLOCK_ALL,
+            encryption=s3.BucketEncryption.S3_MANAGED,
+            enforce_ssl=True,
+            removal_policy=RemovalPolicy.RETAIN,
+        )
+        CfnOutput(self, "KnowledgeBucket", value=bucket.bucket_name)
 
         topic = sns.Topic(self, "Alarms")
         topic.add_subscription(subs.EmailSubscription(alarm_email))

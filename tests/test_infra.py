@@ -69,3 +69,11 @@ def test_stack():
             }
         ),
     )
+    template.has_resource(
+        "AWS::S3::Bucket", {"DeletionPolicy": "Retain", "UpdateReplacePolicy": "Retain"}
+    )
+    template.has_resource_properties(
+        "AWS::S3::Bucket",
+        {"PublicAccessBlockConfiguration": Match.object_like({"BlockPublicAcls": True})},
+    )
+    template.has_output("KnowledgeBucket", {})
