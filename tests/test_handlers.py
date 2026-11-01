@@ -22,6 +22,9 @@ class FakeDb:
     async def delete_old_activity(self, before):
         self.activity_before = before
 
+    async def delete_old_rag_evals(self, before):
+        self.rag_evals_before = before
+
     async def close(self):
         self.closed = True
 
@@ -53,6 +56,17 @@ def test_refresh_writes_eight_days(fake_db, monkeypatch, schedule_response):
     assert fake_db.closed
     age = datetime.now(UTC) - fake_db.activity_before
     assert timedelta(days=30) <= age < timedelta(days=30, minutes=1)
+
+
+def test_refresh_deletes_old_rag_evals(fake_db, monkeypatch, schedule_response):
+    async def fetch(day):
+        return schedule_response
+
+    monkeypatch.setattr(handlers.twojtenis, "schedule_fetcher", lambda: fetch)
+    monkeypatch.setattr(handlers.schedule.asyncio, "sleep", lambda _: _noop())
+    handlers.refresh({}, None)
+    age = datetime.now(UTC) - fake_db.rag_evals_before
+    assert timedelta(days=90) <= age < timedelta(days=90, minutes=1)
 
 
 def test_refresh_failure_closes_db_and_raises(fake_db, monkeypatch):

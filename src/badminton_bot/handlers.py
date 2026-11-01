@@ -8,10 +8,12 @@ from datetime import UTC, datetime
 
 import boto3
 
-from . import config, dates, history, schedule, twojtenis
+from . import cloudflare, config, dates, history, schedule, twojtenis
 from .db import Db
+from .rag import evals
 
 log = logging.getLogger(__name__)
+_mode_logged = False
 
 
 def webhook(event, context):
@@ -36,7 +38,11 @@ async def _work(update: dict) -> None:
     # Imported here: aiogram + Pydantic AI take ~7 s to import, the webhook must not pay that.
     from . import bot, llm
 
+    global _mode_logged
     cfg = config.load()
+    if not _mode_logged:  # once per cold start
+        _mode_logged = True
+        log.info("rag_eval mode", extra={"rag_eval": cfg.rag_eval})
     # A new Bot per invocation: its HTTP session belongs to this invocation's event loop.
     telegram = bot.bot(cfg.bot_token)
     try:
@@ -45,6 +51,8 @@ async def _work(update: dict) -> None:
             update,
             database_url=cfg.database_url,
             llm_model=llm.model(cfg.openrouter_api_key),
+            workers=cloudflare.workers(cfg),
+            rag_eval=cfg.rag_eval,
         )
     finally:
         await telegram.session.close()
@@ -60,6 +68,8 @@ async def _refresh() -> None:
     try:
         rows = await schedule.refresh(db, twojtenis.schedule_fetcher(), dates.today())
         log.info("schedule refreshed", extra={"rows": rows})
-        await db.delete_old_activity(datetime.now(UTC) - history.RETENTION)
+        now = datetime.now(UTC)
+        await db.delete_old_activity(now - history.RETENTION)
+        await db.delete_old_rag_evals(now - evals.RETENTION)
     finally:
         await db.close()

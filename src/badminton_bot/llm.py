@@ -1,5 +1,7 @@
 """Free-text answers: free OpenRouter models first, then freellmpool's keyless providers."""
 
+import logging
+import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import cache
@@ -27,7 +29,9 @@ from pydantic_ai.settings import ModelSettings
 from pydantic_ai.tools import ToolDefinition
 
 from . import history
-from .rag import retrieve
+from .rag import evals, retrieve
+
+log = logging.getLogger(__name__)
 
 TIMEOUT_S = 60
 MAX_TOKENS = 800  # ~3-4k chars: under Telegram's 4096 per message
@@ -270,11 +274,60 @@ def _history_messages(turns: list[tuple[str, str, str]]) -> list[ModelMessage]:
     return messages
 
 
-async def answer(text: str, model: Model, deps: ChatDeps, now: datetime) -> str:
+@dataclass
+class Answer:
+    text: str
+    low_confidence: bool = False
+    scores: evals.Scores | None = None  # None: not judged yet (log mode, or past the deadline)
+    retried: bool = False
+    hits: list[retrieve.Hit] = field(default_factory=list)
+    topic: str = ""
+    model_name: str = ""
+
+
+async def answer(
+    text: str,
+    model: Model,
+    deps: ChatDeps,
+    now: datetime,
+    rag_eval: str = "off",
+    started: float | None = None,
+) -> Answer:
+    started = time.monotonic() if started is None else started
     result = await agent.run(
         f"{history.stamp(now)} {text}",
         model=model,
         deps=deps,
         message_history=_history_messages(deps.ctx.turns),
     )
-    return result.output
+    out = Answer(result.output, model_name=result.response.model_name or "")
+    if not deps.retrievals or rag_eval == "off":
+        return out
+    out.hits, out.topic = evals.merge(deps.retrievals)
+    if rag_eval != "feedback" or time.monotonic() - started > evals.DEADLINE_S:
+        return out  # log: the bot judges after replying
+    out.scores = await evals.judge(deps.workers, text, out.hits, out.topic, out.text)
+    if not evals.needs_rewrite(out.scores, out.topic):
+        return out
+    try:
+        retry = await agent.run(
+            evals.critique(out.scores, out.topic),
+            model=model,
+            deps=deps,
+            message_history=result.all_messages(),
+        )
+    except Exception:  # a failed rewrite must not cost the user the draft
+        log.warning("rewrite failed", exc_info=True)
+        out.low_confidence = True
+        return out
+    hits, topic = evals.merge(deps.retrievals)  # the rewrite may have searched again
+    scores = await evals.judge(deps.workers, text, hits, topic, retry.output)
+    return Answer(
+        retry.output,
+        low_confidence=evals.needs_rewrite(scores, topic),
+        scores=scores,
+        retried=True,
+        hits=hits,
+        topic=topic,
+        model_name=retry.response.model_name or out.model_name,
+    )

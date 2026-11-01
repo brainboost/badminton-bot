@@ -10,6 +10,7 @@ help = """<b>Komendy</b>
 /help — ta wiadomość"""
 unknown_command = "🤷 Nieznana komenda. Wyślij /help, aby zobaczyć listę."
 llm_unavailable = "🤖 Nie mogę teraz odpowiedzieć: wszyscy dostawcy AI są zajęci. Spróbuj później; komendy, np. /show, nadal działają."
+rag_low_confidence = "⚠️ Niska pewność: dokumenty klubu tylko częściowo potwierdzają tę odpowiedź."
 generic_error = "⚠️ Coś poszło nie tak. Spróbuj ponownie za minutę."
 expired = "⌛ Ten przycisk wygasł. Uruchom komendę ponownie."
 show_title = "<b>🏸 Korty · {date}</b>"

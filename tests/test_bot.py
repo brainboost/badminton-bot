@@ -4,7 +4,9 @@ import pytest
 from aiogram.exceptions import TelegramBadRequest
 from pydantic_ai.exceptions import FallbackExceptionGroup
 
-from badminton_bot import bot
+from badminton_bot import bot, llm
+from badminton_bot.rag import evals
+from badminton_bot.rag.retrieve import Hit
 
 ME = NS(id=42, username="blonia_bot")
 
@@ -50,7 +52,7 @@ class FakeChatMessage:
 
 class FakeDb:
     def __init__(self):
-        self.added, self.upserted, self.closed = [], [], False
+        self.added, self.upserted, self.closed, self.evals = [], [], False, []
 
     async def upsert_user(self, **row):
         self.upserted.append(row)
@@ -64,6 +66,9 @@ class FakeDb:
 
     async def add_activity(self, user_id, chat_id, kind, content, reply=None):
         self.added.append((user_id, chat_id, kind, content, reply))
+
+    async def add_rag_eval(self, row):
+        self.evals.append(row)
 
     async def close(self):
         self.closed = True
@@ -87,10 +92,10 @@ def llm_says(monkeypatch):
     monkeypatch.setattr(bot, "ChatActionSender", NS(typing=NoTyping))
 
     def install(reply):
-        async def answer(text, model, deps, now):
+        async def answer(text, model, deps, now, **kwargs):
             if isinstance(reply, BaseException):
                 raise reply
-            return reply
+            return reply if isinstance(reply, llm.Answer) else llm.Answer(text=reply)
 
         monkeypatch.setattr(bot.llm, "answer", answer)
 
@@ -102,6 +107,60 @@ async def test_chat_reply_markdown_becomes_html(llm_says):
     msg = FakeChatMessage("free LLMs?")
     await bot.chat(msg, llm_model=None, db=FakeDb(), user=USER)
     assert msg.replies == [("<b>Groq</b> is fast &amp; free", {})]
+
+
+HIT = Hit(11, 1, "d", "Laws", "9", 1, "Serve below the waist.", 0.9)
+
+
+async def test_chat_appends_low_confidence_footer(llm_says):
+    llm_says(llm.Answer(text="Maybe 1.15 m.", low_confidence=True))
+    db, msg = FakeDb(), FakeChatMessage("service height?")
+    await bot.chat(msg, llm_model=None, db=db, user=USER)
+    footer = "⚠️ Low confidence: the club's documents only partly support this answer."
+    assert msg.replies[0][0] == "Maybe 1.15 m.\n\n" + footer
+    assert db.added[0][4] == "Maybe 1.15 m."  # history keeps the answer without the footer
+
+
+async def test_chat_records_eval_after_reply_in_log_mode(llm_says, monkeypatch):
+    llm_says(llm.Answer(text="ans", hits=[HIT], topic="rules", model_name="m1"))
+    db, msg = FakeDb(), FakeChatMessage("service height?")
+
+    async def judge(workers, question, hits, topic, answer):
+        assert msg.replies  # the user already has the reply
+        assert (question, [h.chunk_id for h in hits], topic, answer) == (
+            "service height?",
+            [11],
+            "rules",
+            "ans",
+        )
+        return evals.Scores(0.7, 0.8, 0.9, "ok", top_relevance=0.9)
+
+    monkeypatch.setattr(bot.evals, "judge", judge)
+    await bot.chat(msg, llm_model=None, db=db, user=USER, workers=object(), rag_eval="log")
+    (row,) = db.evals
+    assert row["chunk_ids"] == [11] and row["answer_model"] == "m1" and row["status"] == "ok"
+    assert row["retried"] is False and row["latency_ms"] >= 0
+
+
+async def test_chat_records_nothing_when_off_or_no_hits(llm_says):
+    llm_says(llm.Answer(text="ans", hits=[HIT], topic="rules"))
+    db = FakeDb()
+    await bot.chat(FakeChatMessage("q"), llm_model=None, db=db, user=USER, rag_eval="off")
+    llm_says("plain")
+    await bot.chat(FakeChatMessage("q"), llm_model=None, db=db, user=USER, rag_eval="log")
+    assert db.evals == []
+
+
+async def test_chat_eval_failure_does_not_break_reply(llm_says, monkeypatch):
+    llm_says(llm.Answer(text="ans", hits=[HIT], topic="rules"))
+
+    async def judge(*args):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(bot.evals, "judge", judge)
+    db, msg = FakeDb(), FakeChatMessage("q")
+    await bot.chat(msg, llm_model=None, db=db, user=USER, workers=object(), rag_eval="log")
+    assert msg.replies == [("ans", {})] and db.evals == []
 
 
 async def test_chat_reply_falls_back_to_raw_text(llm_says):

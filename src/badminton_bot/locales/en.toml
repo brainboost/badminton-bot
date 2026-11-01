@@ -10,6 +10,7 @@ help = """<b>Commands</b>
 /help — this message"""
 unknown_command = "🤷 Unknown command. Send /help for the list."
 llm_unavailable = "🤖 I can't answer right now: all AI providers are busy. Try again later; commands like /show still work."
+rag_low_confidence = "⚠️ Low confidence: the club's documents only partly support this answer."
 generic_error = "⚠️ Something went wrong. Please try again in a minute."
 expired = "⌛ This button has expired. Please run the command again."
 show_title = "<b>🏸 Courts · {date}</b>"
