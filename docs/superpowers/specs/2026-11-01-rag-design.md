@@ -1,6 +1,6 @@
 # RAG knowledge base with live evaluation — design
 
-Date: 2026-11-01. Status: design, awaiting approval; not implemented (branch `rag`).
+Date: 2026-11-01. Status: approved with review changes (`2026-11-01-rag-design-review.md`); not implemented (branch `rag`).
 Research behind the choices: `docs/superpowers/research/2026-11-01-rag-stack.md`.
 
 ## 1. Intent
@@ -34,7 +34,9 @@ Non-goals (now)
   Ingestion is a manual task for now. A same-name re-ingest replaces; anything else
   via SQL or a script.
 - Other QA tools from n8n (web search, Wikipedia, calculator).
-- Retrieval quality work (query expansion, tuning k and thresholds, eval datasets).
+- Retrieval quality work (query expansion, tuning k and thresholds). Exception, from the review:
+  a small reference question set with a recall script (§5.8), the ground truth for regressions
+  and for calibrating the judge.
 - Migrating n8n's Qdrant vectors. The base is refilled from source files.
 
 Anti-goals
@@ -60,12 +62,13 @@ Anti-goals
 | Embeddings | Cloudflare Workers AI `@cf/qwen/qwen3-embedding-0.6b`, 1024 dims (free daily allowance). |
 | Reranker | Cloudflare Workers AI `@cf/baai/bge-reranker-base`. Its score is also the context-relevance leg. (My call; user delegated.) |
 | Judge | Cloudflare Clef-flash in score mode: one call scores groundedness and answer relevance. |
-| Ingestion LLM | A Cloudflare Workers AI instruct model, batched per section. freellmpool keyless providers as fallback. Not OpenRouter (50 requests/day). |
+| Ingestion LLM | A Cloudflare Workers AI instruct model, batched per section. No fallback: club documents don't go to unknown keyless providers; the script fails and is re-run. Not OpenRouter (50 requests/day). |
 | Originals | Kept in a new S3 bucket in the CDK stack, keyed by content hash. |
 | Plain vs structured | Heuristic plus one LLM call on the document start (§5.2). |
 | Low confidence UI | Localized footer, `feedback` mode only. |
 | Answer policy | Rules/regulations: must search; weak sources → say so, mark anything added as "not from the club's documents"; `feedback` rewrites answers that contradict the sources. Technique/equipment/general: search when useful; nothing relevant → may answer from memory, saying it's general knowledge; rewritten only for low answer relevance, not groundedness. Turns without a search are not evaluated. |
-| Judge reason | Not stored; used in memory for the rewrite only. |
+| Judge reason | Clef returns no text. The rewrite critique is built from the scores and per-chunk yes/no answers; nothing of it is stored. |
+| Data governance | The judge sees question, sources, answer in transit only, like the answering providers already do. `rag_evals` stores no text. |
 | Cloudflare | User's existing account. Token and account id in SSM, created via Cloudflare tools. |
 
 ## 4. Facts the design rests on
@@ -118,11 +121,15 @@ Anti-goals
      - Cut where the cosine similarity of neighbouring sentences drops (percentile breakpoint),
        within min/max size.
      - No per-chunk LLM context.
-5. **Embed**: `context + text` per chunk, batched, Cloudflare `qwen3-embedding-0.6b`.
+5. **Embed**: `context + text` per chunk, batched, Cloudflare `qwen3-embedding-0.6b` as
+   documents (no instruction). Queries are embedded with an English task instruction (Qwen3
+   is instruction-asymmetric).
 6. **Write**, one transaction: replace any document with the same `name` (cascade deletes its
    chunks), insert document and chunks.
 7. **Summary**: title, kind, chunk count, seconds. On failure a short reason. Nothing partial
    is written.
+8. **Refresh BM25 statistics**: `VACUUM ANALYZE chunks` after the script's last file.
+   `lakebase_bm25` computes corpus statistics at index build and updates them only by VACUUM.
 
 Sizes, breakpoint percentile, and window sizes are builder's choice. n8n used 50–500 tokens.
 
@@ -138,29 +145,33 @@ chunks(id, document_id → documents ON DELETE CASCADE, ord, text, context, sect
        tsv TSVECTOR (set on insert: english config over document title + section + context
                      + text; not a generated column, since the title lives in documents),
        embedding VECTOR(1024), embed_model TEXT)
-  + lakebase_bm25 index on tsv, HNSW (cosine) on embedding
+  + lakebase_bm25 index on tsv WITH (default_limit = 20), HNSW (cosine) on embedding,
+    btree on document_id; autovacuum_vacuum_insert_scale_factor = 0 (Lakebase advice)
 rag_evals(id, created, chunk_ids BIGINT[], context_relevance REAL, groundedness REAL,
-          answer_relevance REAL, retried BOOL, status TEXT  -- ok | low | skipped
+          answer_relevance REAL, top_relevance REAL, retried BOOL,
+          status TEXT  -- ok | low | skipped
           answer_model TEXT, judge_model TEXT, latency_ms INT)
 ```
 
-The judge's critique (`reason`) is not stored: it can quote the answer. It lives in memory only,
-for the `feedback` rewrite. `rag_evals` rows older than 90 days are deleted by the refresh
+`top_relevance` (best reranker score) is kept so the context threshold can be recalibrated
+from logs. `context_relevance` is NULL when nothing passed the threshold. `rag_evals` rows older than 90 days are deleted by the refresh
 job's existing cleanup step (my call).
 
 ### 5.4 Retrieval (`search_knowledge` tool)
 
 - Tool description: badminton rules, regulations, technique, equipment; query in English.
 - Steps:
-  1. Embed the query.
+  1. Embed the query (with instruction).
   2. One SQL query: top 20 by BM25 and top 20 by cosine, fused with reciprocal rank fusion
-     (k=60), top 20 overall.
+     (k=60), top 20 overall. Only chunks whose `embed_model` is the current model take part in
+     the vector list.
   3. Rerank those with `bge-reranker-base`. Raw score → sigmoid → `relevance` 0–1. Keep the
-     top 5.
+     top 5, at most one chunk per (document, section), so copies don't crowd the list.
 - Tool result for the model, per chunk: `[relevance 0.82] <title> › <section> (p. 12)\n<text>`.
-  When every relevance is below the context threshold, the result says the knowledge base has
-  nothing relevant. The model then follows the answer policy (§3): for rules it says the club's
-  documents don't cover it; otherwise it may answer from general knowledge, saying so.
+  When every relevance is below the context threshold the hits are still returned, headed
+  "low relevance: these may not answer the question" (the reranker's sigmoid is not calibrated,
+  so hiding them could tell the model the documents are silent when they aren't). The model then
+  follows the answer policy (§3). An empty result says the knowledge base has nothing.
 - Agent instructions: always search for rules/regulations questions; search for technique,
   equipment, and the like when it helps. The judge is told which kind the question was
   (the agent states it in the tool call as `topic: rules|other`), so `feedback` mode can apply
@@ -174,22 +185,29 @@ job's existing cleanup step (my call).
 
 After `agent.run`, if `deps.retrievals` is non-empty and `rag_eval != off`:
 
-- **Context relevance**: mean relevance of the chunks returned (no extra call).
+- **Context relevance**: mean relevance of the chunks returned (no extra call); NULL when none
+  passed the threshold.
 - **Judge** (Clef-flash, one call): question, the returned chunks, the answer →
-  `groundedness`, `answer_relevance` (0–1). Clef returns scores only, no text, so the
-  rewrite critique (`reason`) is templated from the failing scores (found while planning).
+  `groundedness`, `answer_relevance` (0–1), plus yes/no questions: per source "does the answer
+  use it?" and "does the answer state facts that are in none of the sources?". Clef returns no
+  text, so the rewrite critique is templated from these ("sources 2 and 4 unused; unsupported
+  additions: yes").
 - **`log` mode**: reply first, then judge and write the `rag_evals` row.
 - **`feedback` mode**: judge before replying.
-  - Answer relevance below threshold, or groundedness below threshold on a `rules` turn: re-run the agent once with the judge's
-    reason and scores added as an instruction ("your draft scored X; rewrite using only the
+  - Answer relevance below threshold, or groundedness below threshold on a `rules` turn: re-run
+    the agent once with the critique added as an instruction ("your draft scored X; rewrite using only the
     sources, or say what the sources don't cover"). The re-run's own message history plus the
     draft is enough. Judge the rewrite.
   - Still low: send it with the `rag_low_confidence` footer.
   - Write one `rag_evals` row with `retried`.
 - **Judge errors or quota**: `status = skipped`, answer sent unchanged.
+- **Deadline**: the worker has 300 s and the fallback chain alone can take ~240 s. If the turn
+  has used more than 90 s when the judge would run, `feedback` behaves like `log` for that turn
+  (no rewrite).
 
 Thresholds (context, groundedness, answer relevance): module constants, start at 0.5 / 0.6 / 0.6
-(my call, tune later).
+(my call). `feedback` stays off until the judge is checked against hand labels (§5.8):
+answers are EN/PL/RU, sources EN, and Clef's language coverage is unpublished.
 
 ### 5.6 Config and infra
 
@@ -199,8 +217,9 @@ Thresholds (context, groundedness, answer relevance): module constants, start at
   - `rag_eval` (default `log` if missing).
   - `knowledge_bucket` is not in SSM: the script reads it from the stack output.
   - All optional in `config.py`. Without Cloudflare values the tool isn't registered.
-- `rag_eval` is read with the rest of the config at cold start. A change takes effect on the
-  next cold start, or immediately with a redeploy. Accepted for a global switch (my call).
+- `rag_eval` is read with the rest of the config at cold start and logged once. A change takes
+  effect on the next cold start, or immediately with a redeploy. Accepted for a global switch
+  (my call).
 - CDK:
   - `KnowledgeOriginals` S3 bucket, retained on stack delete, private.
   - No new Lambda. The worker needs no bucket access (only the script reads/writes it).
@@ -211,6 +230,16 @@ Thresholds (context, groundedness, answer relevance): module constants, start at
 ### 5.7 i18n keys (EN/PL/RU)
 
 `rag_low_confidence` only.
+
+### 5.8 Reference questions and judge check
+
+- `evals/questions.json`: ~30 questions written against the ingested documents, each with the
+  expected document name and a section path prefix (chunk ids change on re-ingest).
+- `uv run scripts/rag_recall.py --profile bboost` runs `search` for each and prints recall@5
+  and MRR. No LLM calls. Run after every ingest or model change.
+- Before `feedback` goes on: the maintainer labels ~30 answers (EN/PL/RU, some deliberately
+  ungrounded) and compares with Clef per language; thresholds are set from that. Manual step,
+  not code.
 
 ## 6. Testing
 
@@ -235,12 +264,14 @@ Thresholds (context, groundedness, answer relevance): module constants, start at
 - Module layout (suggested: `rag/ingest.py`, `rag/retrieve.py`, `rag/evals.py`,
   `cloudflare.py`).
 - Re-embed script: not now. Write it when a model switch is actually planned.
+- Runbook notes: replaced documents leave their old S3 original (harmless); figures in PDFs
+  are dropped; run big ingests at night (shared daily allowance).
 
 ## 8. Risks
 
 - Cloudflare model ids churn. Mitigated by the live smoke tests and the model name stored per
   chunk.
-- Clef as a judge is unbenchmarked. Scores may be noisy; `log` mode first, `feedback` once the
-  numbers look sane.
+- Clef as a judge is unbenchmarked, especially cross-lingual. `log` mode first, `feedback` only
+  after the hand-label check (§5.8).
 - Free daily allowance (10k neurons) shared by embed, rerank, judge, and ingestion. A big
   ingest can starve evals for the day; evals degrade to `skipped`. Run big ingests at night.
