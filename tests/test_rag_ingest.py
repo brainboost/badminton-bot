@@ -1,0 +1,156 @@
+import hashlib
+from pathlib import Path
+
+import pytest
+
+from badminton_bot import cloudflare
+from badminton_bot.rag.ingest import ingest
+
+FIXTURES = Path(__file__).parent / "fixtures"
+RULES = (FIXTURES / "rules_sample.md").read_bytes()
+PLAIN = (FIXTURES / "plain_sample.txt").read_bytes()
+STRUCTURED = {"kind": "structured", "title": "BWF Laws", "language": "en", "topics": ["service"]}
+PLAIN_INFO = {"kind": "plain", "title": "Guide", "language": "en", "topics": ["training"]}
+
+
+class FakeDb:
+    def __init__(self):
+        self.shas: set[str] = set()
+        self.docs: dict[str, tuple[dict, list[dict]]] = {}
+        self.replace_calls = 0
+
+    async def document_exists(self, sha):
+        return sha in self.shas
+
+    async def replace_document(self, doc, chunks):
+        self.replace_calls += 1
+        old = self.docs.pop(doc["name"], None)
+        if old:
+            self.shas.discard(old[0]["sha256"])
+        self.docs[doc["name"]] = (doc, chunks)
+        self.shas.add(doc["sha256"])
+        return len(self.docs)
+
+
+class FakeWorkers:
+    """chat_json: the analyse call gets `info`; other calls are answered by `respond`."""
+
+    def __init__(self, info, respond=None, fail_chat=False, fail_embed=False):
+        self.info, self.respond = info, respond
+        self.fail_chat, self.fail_embed = fail_chat, fail_embed
+        self.prompts: list[str] = []
+
+    async def chat_json(self, prompt):
+        self.prompts.append(prompt)
+        if self.fail_chat:
+            raise cloudflare.CloudflareError("chat down")
+        if prompt.startswith("Classify"):
+            return self.info
+        if self.respond:
+            return self.respond(prompt)
+        return {"contexts": []}
+
+    async def embed_documents(self, texts):
+        if self.fail_embed:
+            raise cloudflare.CloudflareError("embed down")
+        # deterministic: sentences mentioning nutrition point elsewhere from the rest
+        return [[0.0, 1.0] if "arbohydrate" in t or "Nutrition" in t else [1.0, 0.0] for t in texts]
+
+
+def contexts_for_count(prompt):
+    n = int(prompt.split("with exactly ")[1].split(" entries")[0])
+    return {"contexts": [f"ctx {i}" for i in range(n)]}
+
+
+async def run(name, data, db, workers, puts=None):
+    puts = [] if puts is None else puts
+    summary = await ingest(
+        name, data, db=db, workers=workers, put_original=lambda k, b: puts.append((k, b))
+    )
+    return summary, puts
+
+
+async def test_structured_doc_gets_sections_and_contexts():
+    db, workers = FakeDb(), FakeWorkers(STRUCTURED, contexts_for_count)
+    summary, _ = await run("laws.md", RULES, db, workers)
+    doc, chunks = db.docs["laws.md"]
+    assert (summary.status, summary.kind, summary.title) == ("ingested", "structured", "BWF Laws")
+    assert summary.chunks == len(chunks) > 3
+    assert doc["kind"] == "structured" and doc["topics"] == ["service"]
+    sections = [c["section"] for c in chunks]
+    assert any(s and s.endswith("9.1 Correct service") for s in sections)
+    assert all(c["context"] and c["context"].startswith("ctx") for c in chunks)
+    assert [c["ord"] for c in chunks] == list(range(len(chunks)))
+    assert all(c["embed_model"] == cloudflare.EMBED_MODEL for c in chunks)
+
+
+async def test_plain_doc_semantic_chunks_without_context():
+    db, workers = FakeDb(), FakeWorkers(PLAIN_INFO)
+    summary, _ = await run("guide.txt", PLAIN, db, workers)
+    _, chunks = db.docs["guide.txt"]
+    assert summary.kind == "plain"
+    assert len(chunks) >= 2
+    assert all(c["context"] is None and c["section"] is None for c in chunks)
+    assert any("Nutrition" in c["text"] for c in chunks)
+    assert len(workers.prompts) == 1  # analyse only: no outline, no contexts
+
+
+async def test_duplicate_sha_skips_everything():
+    db = FakeDb()
+    db.shas.add(hashlib.sha256(PLAIN).hexdigest())
+    workers = FakeWorkers(PLAIN_INFO)
+    summary, puts = await run("guide.txt", PLAIN, db, workers)
+    assert summary.status == "duplicate"
+    assert puts == [] and db.replace_calls == 0 and workers.prompts == []
+
+
+async def test_same_name_replaces():
+    db = FakeDb()
+    await run("guide.txt", PLAIN, db, FakeWorkers(PLAIN_INFO))
+    edited = PLAIN + b"\nA new closing paragraph about stringing rackets at the right tension.\n"
+    summary, _ = await run("guide.txt", edited, db, FakeWorkers(PLAIN_INFO))
+    assert summary.status == "ingested"
+    assert list(db.docs) == ["guide.txt"]
+    assert db.docs["guide.txt"][0]["sha256"] == hashlib.sha256(edited).hexdigest()
+    assert any("stringing" in c["text"] for c in db.docs["guide.txt"][1])
+
+
+async def test_invalid_kind_falls_back_to_heuristic():
+    db = FakeDb()
+    await run("laws.md", RULES, db, FakeWorkers({"kind": "weird"}, contexts_for_count))
+    doc, _ = db.docs["laws.md"]
+    assert doc["kind"] == "structured"  # headings + numbered >= 5
+    assert doc["title"] == "laws"  # missing title -> file stem
+    await run("guide.txt", PLAIN, db, FakeWorkers({"kind": "weird"}))
+    assert db.docs["guide.txt"][0]["kind"] == "plain"
+
+
+async def test_chat_failure_writes_nothing():
+    db = FakeDb()
+    with pytest.raises(cloudflare.CloudflareError):
+        await run("laws.md", RULES, db, FakeWorkers(STRUCTURED, fail_chat=True))
+    assert db.replace_calls == 0
+
+
+async def test_context_count_mismatch_leaves_contexts_empty():
+    db = FakeDb()
+    await run("laws.md", RULES, db, FakeWorkers(STRUCTURED, lambda p: {"contexts": ["x"] * 99}))
+    chunks = db.docs["laws.md"][1]
+    assert chunks and all(c["context"] is None for c in chunks)
+
+
+async def test_embedding_failure_writes_nothing():
+    db = FakeDb()
+    with pytest.raises(cloudflare.CloudflareError):
+        await run(
+            "laws.md", RULES, db, FakeWorkers(STRUCTURED, contexts_for_count, fail_embed=True)
+        )
+    assert db.replace_calls == 0
+
+
+async def test_original_stored_under_sha_key():
+    db = FakeDb()
+    _, puts = await run("laws.md", RULES, db, FakeWorkers(STRUCTURED, contexts_for_count))
+    sha = hashlib.sha256(RULES).hexdigest()
+    assert puts == [(f"originals/{sha}/laws.md", RULES)]
+    assert db.docs["laws.md"][0]["s3_key"] == f"originals/{sha}/laws.md"
