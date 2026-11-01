@@ -1,4 +1,4 @@
-"""Ingest one document: hash, store original, extract, analyse, chunk, embed, write.
+"""Ingest one document: hash, extract, analyse, chunk, embed, store original, write.
 
 Script-side only (never imported by the Lambda). Club documents go to Cloudflare chat only:
 any LLM or embedding error propagates, so a failed file writes nothing.
@@ -19,6 +19,7 @@ from badminton_bot.rag.extract import Line
 OUTLINE_WINDOW = 300
 ANALYSE_CHARS = 3000
 MIN_HEADINGS = 3
+CONTEXT_BATCH = 10  # chunks per contexts call
 
 
 @dataclass
@@ -79,17 +80,23 @@ async def _outline(workers, lines: list[Line]) -> list[tuple[int, str, int]]:
     return out
 
 
-async def _contexts(workers, section: chunk.Section, pieces: list[str]) -> list[str] | None:
-    listing = "\n".join(f"[{i}] {p}" for i, p in enumerate(pieces))
-    res = await workers.chat_json(
-        f"Section: {section.path or '(untitled)'}\n\nFor each numbered chunk below write 1-2 "
-        "sentences that situate it within the section (what it is about and how it relates), "
-        'so it can be found by search. Reply with JSON {"contexts": [str, ...]} with exactly '
-        f"{len(pieces)} entries in order.\n\n{listing}"
-    )
-    ctx = res.get("contexts")
-    ok = isinstance(ctx, list) and len(ctx) == len(pieces)
-    return [str(c) for c in ctx] if ok else None
+async def _contexts(workers, section: chunk.Section, pieces: list[str]) -> list[str | None]:
+    """One context per piece, CONTEXT_BATCH pieces per call; a batch that comes back with the
+    wrong number of contexts gets None for each of its pieces."""
+    out: list[str | None] = []
+    for start in range(0, len(pieces), CONTEXT_BATCH):
+        batch = pieces[start : start + CONTEXT_BATCH]
+        listing = "\n".join(f"[{i}] {p}" for i, p in enumerate(batch))
+        res = await workers.chat_json(
+            f"Section: {section.path or '(untitled)'}\n\nFor each numbered chunk below write 1-2 "
+            "sentences that situate it within the section (what it is about and how it relates), "
+            'so it can be found by search. Reply with JSON {"contexts": [str, ...]} with exactly '
+            f"{len(batch)} entries in order.\n\n{listing}"
+        )
+        ctx = res.get("contexts")
+        ok = isinstance(ctx, list) and len(ctx) == len(batch)
+        out += [str(c) for c in ctx] if ok else [None] * len(batch)
+    return out
 
 
 def _page_finder(lines: list[Line]):
@@ -116,7 +123,7 @@ async def _structured(workers, lines: list[Line]) -> list[dict]:
     if len(bounds) < MIN_HEADINGS:
         bounds = await _outline(workers, lines)
     out = []
-    for section in chunk.sections(lines, bounds):
+    for section in chunk.merge_small(chunk.sections(lines, bounds)):
         if not _text(section.lines).strip():
             continue
         pieces = chunk.split(_text(section.lines))
@@ -125,7 +132,7 @@ async def _structured(workers, lines: list[Line]) -> list[dict]:
         out += [
             {
                 "text": p,
-                "context": contexts[i] if contexts else None,
+                "context": contexts[i],
                 "section": section.path or None,
                 "page": page_of(p),
             }
@@ -156,7 +163,6 @@ async def ingest(
     if await db.document_exists(sha):
         return Summary(name, "duplicate", seconds=time.monotonic() - t0)
     s3_key = f"originals/{sha}/{name}"
-    put_original(s3_key, data)
 
     lines = extract.lines(name, data)
     info = await _analyse(workers, name, lines, chunk.signals(lines))
@@ -170,6 +176,7 @@ async def ingest(
         {**p, "ord": i, "embedding": e, "embed_model": cloudflare.EMBED_MODEL}
         for i, (p, e) in enumerate(zip(parts, embeddings, strict=True))
     ]
+    put_original(s3_key, data)  # just before the write: a failed file stores nothing
     await db.replace_document({"name": name, "sha256": sha, "s3_key": s3_key, **info}, chunks)
     return Summary(
         name, "ingested", info["title"], info["kind"], len(chunks), time.monotonic() - t0

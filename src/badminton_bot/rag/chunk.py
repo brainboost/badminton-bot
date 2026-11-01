@@ -11,7 +11,8 @@ MIN_CHARS = 200
 MAX_CHARS = 2000
 
 _HEADING = re.compile(r"^(#{1,6}) +(\S.*)$")
-_NUMBERED = re.compile(r"^(\d+(?:\.\d+)*)\.?\s+\S")
+# A clause number has a dot: "9." or "9.1" ("2 m from the net" is a wrapped line, not a clause).
+_NUMBERED = re.compile(r"^(\d+(?:\.\d+)+|\d+(?=\.))\.?\s+\S")
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n+")
 
 
@@ -58,6 +59,31 @@ def sections(lines: list[Line], boundaries: list[tuple[int, str, int]]) -> list[
     return out
 
 
+def _depth(path: str) -> int:
+    return len(path.split(" > ")) if path else 0
+
+
+def merge_small(secs: list[Section]) -> list[Section]:
+    """Merge sections under MIN_CHARS (e.g. a bare heading) into the next one, keeping the
+    deeper path (ties: the next one's), so each section is worth one contexts call. A tiny last
+    section joins the previous one instead."""
+    out: list[Section] = []
+    carry: Section | None = None
+    for sec in secs:
+        if carry:
+            path = carry.path if _depth(carry.path) > _depth(sec.path) else sec.path
+            sec = Section(path, carry.lines + sec.lines)
+        carry = sec if len("\n".join(x.text for x in sec.lines).strip()) < MIN_CHARS else None
+        if not carry:
+            out.append(sec)
+    if carry:
+        if out:
+            out[-1] = Section(out[-1].path, out[-1].lines + carry.lines)
+        else:
+            out.append(carry)
+    return out
+
+
 def _hard_cut(text: str, size: int) -> list[str]:
     """Cut at whitespace so each piece is <= size."""
     out = []
@@ -80,22 +106,22 @@ def split(text: str) -> list[str]:
     the next unit: only the last piece can be short.
     """
     cap = MAX_CHARS - MIN_CHARS
-    units: list[str] = []
+    units: list[tuple[str, str]] = []  # (separator before it, text)
     for para in re.split(r"\n\s*\n", text):
         para = para.strip()
         if len(para) <= cap:
-            units += [para] if para else []
-        else:
-            for s in sentences(para):
-                units += _hard_cut(s, cap)
+            units += [("\n\n", para)] if para else []
+        else:  # an oversize paragraph's sentences stay one paragraph
+            cut = [c for s in sentences(para) for c in _hard_cut(s, cap)]
+            units += [("\n\n" if i == 0 else " ", c) for i, c in enumerate(cut)]
     pieces: list[str] = []
     cur = ""
-    for u in units:
-        if cur and len(cur) + 2 + len(u) > MAX_CHARS:
+    for sep, u in units:
+        if cur and len(cur) + len(sep) + len(u) > MAX_CHARS:
             pieces.append(cur)
             cur = u
         else:
-            cur = f"{cur}\n\n{u}" if cur else u
+            cur = f"{cur}{sep}{u}" if cur else u
     return pieces + [cur] if cur else pieces
 
 

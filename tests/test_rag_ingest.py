@@ -154,3 +154,29 @@ async def test_original_stored_under_sha_key():
     sha = hashlib.sha256(RULES).hexdigest()
     assert puts == [(f"originals/{sha}/laws.md", RULES)]
     assert db.docs["laws.md"][0]["s3_key"] == f"originals/{sha}/laws.md"
+
+
+async def test_chat_failure_stores_no_original():
+    puts = []
+    with pytest.raises(cloudflare.CloudflareError):
+        await run("laws.md", RULES, FakeDb(), FakeWorkers(STRUCTURED, fail_chat=True), puts)
+    assert puts == []
+
+
+HEADINGS = "# Laws\n\n## Service\n\n### Correct service\n\n"
+LONG = (HEADINGS + "\n\n".join("Clause text. " * 120 for _ in range(12))).encode()
+
+
+def contexts_mismatch_in_first_batch(prompt):
+    n = int(prompt.split("with exactly ")[1].split(" entries")[0])
+    return {"contexts": ["x"] * 99} if "[0] " in prompt and n == 10 else contexts_for_count(prompt)
+
+
+async def test_contexts_are_batched_and_a_bad_batch_only_loses_its_own():
+    db = FakeDb()
+    workers = FakeWorkers(STRUCTURED, contexts_mismatch_in_first_batch)
+    await run("laws.md", LONG, db, workers)
+    chunks = db.docs["laws.md"][1]
+    calls = [p for p in workers.prompts if "with exactly" in p]
+    assert len(chunks) == 12 and len(calls) == 2
+    assert [c["context"] is None for c in chunks] == [True] * 10 + [False] * 2

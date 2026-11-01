@@ -26,8 +26,38 @@ def test_signals_counts_headings_numbered_tables():
         chunk.signals(L("9. Service", "9.1 Correct", "9.1.3 Deep", "1 Setup", "2. Play"))[
             "numbered"
         ]
-        == 5
+        == 4  # "1 Setup": no dotted clause number
     )
+
+
+def test_wrapped_line_starting_with_a_number_is_not_a_clause():
+    lines = L("9.1 The server stands within", "2 m from the net and serves.", "10. Faults")
+    assert chunk.heading_boundaries(lines) == [
+        (0, "9.1 The server stands within", 2),
+        (2, "10. Faults", 1),
+    ]
+
+
+def test_tiny_sections_merge_into_the_next_keeping_the_deeper_path():
+    body = "x" * MIN_CHARS
+    secs = [
+        chunk.Section("Laws", L("# Laws")),
+        chunk.Section("Laws > 9. Service", L("9. Service")),
+        chunk.Section("Laws > 9. Service > 9.1 Correct", L("9.1 Correct", body)),
+        chunk.Section("Laws > 10. Faults", L("10. Faults", body)),
+        chunk.Section("Laws > 10. Faults > 10.1 Tail", L("10.1 Tail")),
+    ]
+    out = chunk.merge_small(secs)
+    assert [(s.path, [x.text for x in s.lines]) for s in out] == [
+        ("Laws > 9. Service > 9.1 Correct", ["# Laws", "9. Service", "9.1 Correct", body]),
+        ("Laws > 10. Faults", ["10. Faults", body, "10.1 Tail"]),  # a tiny tail joins the previous
+    ]
+
+
+def test_oversize_paragraph_sentences_rejoin_with_spaces():
+    para = " ".join(f"Sentence {i} " + "word " * 40 + "end." for i in range(20))
+    pieces = chunk.split(para)
+    assert len(pieces) > 1 and all("\n" not in p for p in pieces)
 
 
 def test_heading_boundaries_levels_from_dots():
