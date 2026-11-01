@@ -248,6 +248,14 @@ async def test_hybrid_search_vector_only_when_no_word_matches(db):
     assert rows[0]["rrf"] > 0
 
 
+async def test_hybrid_search_caps_results_at_limit(db):
+    await db.replace_document(doc("laws"), [chunk(i, f"shuttle rule {i}", i) for i in range(30)])
+    await db.vacuum_chunks()
+    rows = await db.hybrid_search("shuttle", emb(0), "m1")
+    assert len(rows) <= 20
+    assert len(await db.hybrid_search("shuttle", emb(0), "m1", limit=5)) <= 5
+
+
 async def test_hybrid_search_empty_base_returns_empty(db):
     assert await db.hybrid_search("anything", emb(0), "m1") == []
     assert await db.hybrid_search("anything", None, "m1") == []
@@ -268,7 +276,10 @@ async def test_rag_evals_insert_and_cleanup(db):
     }
     await db.add_rag_eval(row)
     await db.add_rag_eval(row | {"status": "skipped", "context_relevance": None})
-    await db.conn.execute("UPDATE rag_evals SET created = now() - interval '31 days' WHERE id = 1")
+    await db.conn.execute(
+        "UPDATE rag_evals SET created = now() - interval '31 days'"
+        " WHERE id = (SELECT min(id) FROM rag_evals)"
+    )
     await db.delete_old_rag_evals(datetime.now(UTC) - timedelta(days=30))
     cur = await db.conn.execute("SELECT status, chunk_ids FROM rag_evals")
     assert await cur.fetchall() == [{"status": "skipped", "chunk_ids": [1, 2]}]

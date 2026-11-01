@@ -68,20 +68,23 @@ SELECT %(document_id)s, %(ord)s, %(text)s, %(context)s, %(section)s, %(page)s,
 # lakebase_bm25 scores are negative (lower = better); 0 means no word matched.
 _HYBRID_SEARCH = f"""
 WITH vector_ranked AS (
-    SELECT id, row_number() OVER (ORDER BY embedding <=> %(emb)s::vector) AS rank
-    FROM chunks
-    WHERE embed_model = %(model)s AND %(emb)s::vector IS NOT NULL
-    ORDER BY embedding <=> %(emb)s::vector
-    LIMIT %(limit)s
+    SELECT id, row_number() OVER (ORDER BY dist) AS rank
+    FROM (
+        SELECT id, embedding <=> %(emb)s::vector AS dist
+        FROM chunks
+        WHERE embed_model = %(model)s AND %(emb)s::vector IS NOT NULL
+        ORDER BY dist
+        LIMIT %(limit)s
+    ) nearest
 ), keyword_ranked AS (
     SELECT id, row_number() OVER (ORDER BY score) AS rank
     FROM (
         SELECT id, tsv <@> to_bm25query(to_tsvector('english', %(q)s), '{BM25_INDEX}') AS score
         FROM chunks
-    ) scored
+        ORDER BY score
+        LIMIT %(limit)s
+    ) best
     WHERE score < 0
-    ORDER BY score
-    LIMIT %(limit)s
 )
 SELECT c.id, c.document_id, d.name, c.text, c.context, c.section, c.page, d.title,
        (coalesce(1.0 / (60 + v.rank), 0) + coalesce(1.0 / (60 + k.rank), 0))::float AS rrf
@@ -91,6 +94,7 @@ LEFT JOIN vector_ranked v ON v.id = c.id
 LEFT JOIN keyword_ranked k ON k.id = c.id
 WHERE v.id IS NOT NULL OR k.id IS NOT NULL
 ORDER BY rrf DESC, c.id
+LIMIT %(limit)s
 """
 
 _RAG_EVAL_COLUMNS = (
