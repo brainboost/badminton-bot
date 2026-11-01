@@ -223,3 +223,60 @@ async def test_freellmpool_retries_without_tools_when_none_support_them(fake_poo
     out = await llm.answer("hi", llm.model(""), deps(consenting()), NOW)
     assert out == "plain answer"
     assert "tools" in pool.kwargs[0] and "tools" not in pool.kwargs[1]
+
+
+class FakeWorkers:
+    async def embed_query(self, text):
+        return [0.1]
+
+    async def rerank(self, query, texts):
+        return [0.9] * len(texts)
+
+
+class SearchDb:
+    async def hybrid_search(self, query, embedding, embed_model, limit=20):
+        return [
+            {
+                "id": 1,
+                "document_id": 1,
+                "name": "d",
+                "text": "Serve below the waist.",
+                "context": "",
+                "section": "9",
+                "page": 1,
+                "title": "Laws",
+                "rrf": 0.1,
+            }
+        ]
+
+
+async def test_search_tool_hidden_without_workers():
+    offered = []
+
+    def respond(messages, info):
+        offered.append([t.name for t in info.function_tools])
+        return ModelResponse(parts=[TextPart("ok")])
+
+    await llm.answer("hi", FunctionModel(respond), deps(consenting()), NOW)
+    d = deps(consenting(), SearchDb())
+    d.workers = FakeWorkers()
+    await llm.answer("hi", FunctionModel(respond), d, NOW)
+    assert "search_knowledge" not in offered[0]
+    assert "search_knowledge" in offered[1]
+
+
+async def test_search_tool_records_retrieval():
+    d = deps(db=SearchDb())
+    d.workers = FakeWorkers()
+    model = call_tool_then("search_knowledge", {"query": "service height", "topic": "rules"}, "ok")
+    assert await llm.answer("serve rules?", model, d, NOW) == "ok"
+    assert len(d.retrievals) == 1
+    assert d.retrievals[0].topic == "rules" and d.retrievals[0].hits[0].text
+
+
+def test_instructions_carry_answer_policy():
+    d = deps()
+    assert llm.search_instructions(d) == ""
+    d.workers = FakeWorkers()
+    text = llm.search_instructions(d)
+    assert "must call search_knowledge" in text and "not from the club's documents" in text

@@ -1,0 +1,78 @@
+"""Hybrid retrieval for the chat tool: embed, fuse (BM25 + vector), rerank, dedupe by section."""
+
+from dataclasses import dataclass
+
+from ..cloudflare import EMBED_MODEL
+
+CANDIDATES = 20
+TOP = 5
+CONTEXT_MIN = 0.5  # below this relevance the passages probably don't answer the question
+
+LOW_RELEVANCE = (
+    "Low relevance: these passages may not answer the question; follow the answer policy."
+)
+NOTHING_FOUND = "The knowledge base has nothing on this; follow the answer policy."
+
+
+@dataclass
+class Hit:
+    chunk_id: int
+    document_id: int
+    name: str
+    title: str
+    section: str | None
+    page: int | None
+    text: str
+    relevance: float | None
+
+
+@dataclass
+class Retrieval:
+    query: str
+    topic: str
+    hits: list[Hit]
+
+
+async def search(db, workers, query: str, topic: str) -> Retrieval:
+    try:
+        embedding = await workers.embed_query(query)
+    except Exception:  # ponytail: any Cloudflare failure degrades to BM25 only
+        embedding = None
+    rows = await db.hybrid_search(query, embedding, EMBED_MODEL, limit=CANDIDATES)
+    if not rows:
+        return Retrieval(query, topic, [])
+    try:
+        scores: list[float | None] = list(
+            await workers.rerank(query, [f"{r['context']}\n{r['text']}" for r in rows])
+        )
+    except Exception:
+        scores = [None] * len(rows)
+    hits = [
+        Hit(r["id"], r["document_id"], r["name"], r["title"], r["section"], r["page"], r["text"], s)
+        for r, s in zip(rows, scores, strict=True)
+    ]
+    if scores[0] is not None:
+        hits.sort(key=lambda h: h.relevance, reverse=True)  # stable: ties keep fused order
+    seen, best = set(), []
+    for h in hits:
+        if (h.document_id, h.section) not in seen:
+            seen.add((h.document_id, h.section))
+            best.append(h)
+    return Retrieval(query, topic, best[:TOP])
+
+
+def render(r: Retrieval) -> str:
+    if not r.hits:
+        return NOTHING_FOUND
+    blocks = []
+    for h in r.hits:
+        rel = "?" if h.relevance is None else f"{h.relevance:.2f}"
+        where = h.title + (f" › {h.section}" if h.section else "")
+        if h.page is not None:
+            where += f" (p. {h.page})"
+        blocks.append(f"[relevance {rel}] {where}\n{h.text}")
+    body = "\n\n".join(blocks)
+    known = [h.relevance for h in r.hits if h.relevance is not None]
+    if known and all(x < CONTEXT_MIN for x in known):
+        return f"{LOW_RELEVANCE}\n\n{body}"
+    return body

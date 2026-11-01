@@ -1,9 +1,9 @@
 """Free-text answers: free OpenRouter models first, then freellmpool's keyless providers."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from functools import cache
-from typing import Any
+from typing import Any, Literal
 
 from freellmpool import AsyncPool, FreeLLMPoolError, Pool
 from pydantic_ai import Agent, RunContext
@@ -27,6 +27,7 @@ from pydantic_ai.settings import ModelSettings
 from pydantic_ai.tools import ToolDefinition
 
 from . import history
+from .rag import retrieve
 
 TIMEOUT_S = 60
 MAX_TOKENS = 800  # ~3-4k chars: under Telegram's 4096 per message
@@ -44,6 +45,8 @@ class ChatDeps:
     ctx: history.UserContext
     db: Any  # Db; Any keeps the tools testable with a fake
     user_id: int
+    workers: Any = None  # cloudflare.Workers; None = knowledge search off
+    retrievals: list = field(default_factory=list)
 
 
 agent = Agent(
@@ -89,6 +92,43 @@ def profile_instructions(ctx: history.UserContext) -> str:
 @agent.instructions
 def _user_instructions(run: RunContext[ChatDeps]) -> str:
     return profile_instructions(run.deps.ctx)
+
+
+SEARCH_POLICY = (
+    "You have a knowledge base of the club's badminton documents (rules, BWF regulations,"
+    " technique, equipment) behind search_knowledge. For questions about rules or regulations"
+    " you must call search_knowledge before answering; for technique, equipment and similar"
+    " questions call it when it may help. Write the query in English, whatever language the"
+    " user writes in. Rules: if the results are weak or empty, say the club's documents don't"
+    " cover it, and mark anything you add as not from the club's documents. Other topics: if"
+    " nothing relevant is found you may answer from memory, saying it is general knowledge."
+)
+
+
+def search_instructions(deps: ChatDeps) -> str:
+    return SEARCH_POLICY if deps.workers else ""
+
+
+@agent.instructions
+def _search_instructions(run: RunContext[ChatDeps]) -> str:
+    return search_instructions(run.deps)
+
+
+async def _only_with_workers(
+    run: RunContext[ChatDeps], tool: ToolDefinition
+) -> ToolDefinition | None:
+    return tool if run.deps.workers else None
+
+
+@agent.tool(prepare=_only_with_workers)
+async def search_knowledge(
+    run: RunContext[ChatDeps], query: str, topic: Literal["rules", "other"]
+) -> str:
+    """Search the club's documents: badminton rules, BWF regulations, technique, equipment.
+    Use topic "rules" for rules and regulations, "other" for everything else."""
+    r = await retrieve.search(run.deps.db, run.deps.workers, query, topic)
+    run.deps.retrievals.append(r)
+    return retrieve.render(r)
 
 
 async def _only_with_consent(
