@@ -1,0 +1,145 @@
+import json
+from pathlib import Path
+
+import boto3
+import httpx
+import pytest
+
+from badminton_bot import cloudflare
+from badminton_bot.cloudflare import CloudflareError, Workers
+from badminton_bot.config import Config
+
+FIX = Path(__file__).parent / "fixtures"
+
+
+def fixture(name: str) -> dict:
+    return json.loads((FIX / name).read_text())
+
+
+def serve(monkeypatch, handler) -> list[httpx.Request]:
+    seen: list[httpx.Request] = []
+
+    def wrapped(req: httpx.Request) -> httpx.Response:
+        seen.append(req)
+        return handler(req)
+
+    monkeypatch.setattr(cloudflare, "_transport", httpx.MockTransport(wrapped))
+    return seen
+
+
+def reply(name: str):
+    return lambda req: httpx.Response(200, json=fixture(name))
+
+
+W = Workers("acc", "tok")
+
+
+async def test_embed_documents_returns_1024_dim_vectors_in_order(monkeypatch):
+    seen = serve(monkeypatch, reply("cf_embed.json"))
+    vecs = await W.embed_documents(["shuttle", "net"])
+    assert len(vecs) == 2 and len(vecs[0]) == 1024
+    assert vecs == fixture("cf_embed.json")["result"]["data"]
+    assert json.loads(seen[0].content) == {"documents": ["shuttle", "net"]}
+    assert seen[0].headers["Authorization"] == "Bearer tok"
+    assert "/accounts/acc/ai/run/@cf/qwen/qwen3-embedding-0.6b" in str(seen[0].url)
+
+
+async def test_embed_documents_batches_by_50(monkeypatch):
+    def handler(req):
+        n = len(json.loads(req.content)["documents"])
+        return httpx.Response(200, json={"success": True, "result": {"data": [[0.0]] * n}})
+
+    seen = serve(monkeypatch, handler)
+    vecs = await W.embed_documents([f"t{i}" for i in range(120)])
+    assert len(vecs) == 120
+    assert [len(json.loads(r.content)["documents"]) for r in seen] == [50, 50, 20]
+
+
+async def test_embed_query_sends_instruction(monkeypatch):
+    seen = serve(monkeypatch, reply("cf_embed_query.json"))
+    vec = await W.embed_query("what is a fault")
+    assert len(vec) == 1024
+    assert json.loads(seen[0].content) == {
+        "queries": ["what is a fault"],
+        "instruction": cloudflare.QUERY_INSTRUCTION,
+    }
+
+
+async def test_rerank_aligns_by_id_and_squashes(monkeypatch):
+    # Out-of-order ids; the 0-1 scores come straight from the API (recorded in cf_rerank.json).
+    body = fixture("cf_rerank.json")
+    body["result"]["response"].reverse()
+    seen = serve(monkeypatch, lambda req: httpx.Response(200, json=body))
+    scores = await W.rerank("service fault", ["relevant", "irrelevant"])
+    assert scores[0] > 0.9 and scores[1] < 0.1
+    assert all(0 < s < 1 for s in scores)
+    assert json.loads(seen[0].content)["contexts"] == [{"text": "relevant"}, {"text": "irrelevant"}]
+
+
+QUESTIONS = {
+    "quality": {
+        "type": "score",
+        "instructions": "q",
+        "criteria": ["No", "Partly", "Mostly", "Fully"],
+    },
+    "refused": {"type": "noul", "instructions": "r"},
+}
+
+
+async def test_score_normalises_to_unit_interval(monkeypatch):
+    serve(monkeypatch, reply("cf_clef.json"))
+    out = await W.score({"q": "a"}, QUESTIONS)
+    raw = fixture("cf_clef.json")["result"]["answers"]["quality"]["score"]
+    assert 0 <= out["quality"] <= 1
+    assert out["quality"] == pytest.approx(raw / 3)
+
+
+async def test_score_returns_bool_for_boolean_questions(monkeypatch):
+    serve(monkeypatch, reply("cf_clef.json"))
+    out = await W.score({"q": "a"}, QUESTIONS)
+    assert out["refused"] is False  # fixture noul = 0.1875
+
+
+async def test_chat_json_parses_content(monkeypatch):
+    seen = serve(monkeypatch, reply("cf_chat.json"))
+    assert await W.chat_json("sport?") == {"sport": "Badminton"}
+    body = json.loads(seen[0].content)
+    assert body["response_format"] == {"type": "json_object"}
+    assert body["messages"][0] == {"role": "system", "content": "Reply with JSON only"}
+
+
+async def test_success_false_raises(monkeypatch):
+    serve(monkeypatch, lambda req: httpx.Response(200, json={"success": False, "errors": ["x"]}))
+    with pytest.raises(CloudflareError):
+        await W.embed_query("q")
+
+
+async def test_http_error_raises(monkeypatch):
+    serve(monkeypatch, lambda req: httpx.Response(500, text="boom"))
+    with pytest.raises(CloudflareError):
+        await W.embed_query("q")
+
+
+def test_workers_none_without_credentials():
+    assert cloudflare.workers(Config("b", "w", "d", "t")) is None
+    assert cloudflare.workers(Config("b", "w", "d", "t", cloudflare_account_id="a")) is None
+    cfg = Config("b", "w", "d", "t", cloudflare_account_id="a", cloudflare_api_token="k")
+    assert cloudflare.workers(cfg) == Workers("a", "k")
+
+
+@pytest.mark.live
+async def test_live_models_respond():
+    ssm = boto3.Session(profile_name="bboost", region_name="eu-central-1").client("ssm")
+
+    def get(name: str) -> str:
+        return ssm.get_parameter(Name=f"/badminton-bot/{name}", WithDecryption=True)["Parameter"][
+            "Value"
+        ]
+
+    w = Workers(get("cloudflare_account_id"), get("cloudflare_api_token"))
+    assert len(await w.embed_documents(["shuttle"])) == 1
+    assert len(await w.embed_query("service fault")) == 1024
+    assert len(await w.rerank("service fault", ["a", "b"])) == 2
+    out = await w.score({"a": "b"}, QUESTIONS)
+    assert 0 <= out["quality"] <= 1 and isinstance(out["refused"], bool)
+    assert isinstance(await w.chat_json('Reply {"ok": true}'), dict)
