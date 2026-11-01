@@ -38,7 +38,7 @@ def test_wrapped_line_starting_with_a_number_is_not_a_clause():
     ]
 
 
-def test_tiny_sections_merge_into_the_next_keeping_the_deeper_path():
+def test_tiny_sections_merge_into_the_next_keeping_its_path():
     body = "x" * MIN_CHARS
     secs = [
         chunk.Section("Laws", L("# Laws")),
@@ -52,6 +52,16 @@ def test_tiny_sections_merge_into_the_next_keeping_the_deeper_path():
         ("Laws > 9. Service > 9.1 Correct", ["# Laws", "9. Service", "9.1 Correct", body]),
         ("Laws > 10. Faults", ["10. Faults", body, "10.1 Tail"]),  # a tiny tail joins the previous
     ]
+
+
+def test_tiny_trailing_subsection_does_not_relabel_the_next_section():
+    body = "x" * MIN_CHARS
+    secs = [
+        chunk.Section("Laws > Service", L("## Service", body)),
+        chunk.Section("Laws > Service > Let", L("### Let")),
+        chunk.Section("Laws > Faults", L("## Faults", body)),
+    ]
+    assert [s.path for s in chunk.merge_small(secs)] == ["Laws > Service", "Laws > Faults"]
 
 
 def test_oversize_paragraph_sentences_rejoin_with_spaces():

@@ -112,7 +112,7 @@ Anti-goals
      - Section boundaries come from headings when present. Otherwise the LLM gets numbered
        lines in windows and returns `[{line, title, level}]`.
      - Split by section; sections under the minimum size merge into the next one (keeping the
-       deeper path); sections over the size cap are split further at sentence/paragraph
+       next one's path); sections over the size cap are split further at sentence/paragraph
        boundaries.
      - One LLM call per section (batches of 10 chunks) writes a 1–2 sentence context for each
        of its chunks (what it covers, how it fits the document).

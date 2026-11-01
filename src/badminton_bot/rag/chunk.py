@@ -59,20 +59,15 @@ def sections(lines: list[Line], boundaries: list[tuple[int, str, int]]) -> list[
     return out
 
 
-def _depth(path: str) -> int:
-    return len(path.split(" > ")) if path else 0
-
-
 def merge_small(secs: list[Section]) -> list[Section]:
-    """Merge sections under MIN_CHARS (e.g. a bare heading) into the next one, keeping the
-    deeper path (ties: the next one's), so each section is worth one contexts call. A tiny last
-    section joins the previous one instead."""
+    """Merge sections under MIN_CHARS (e.g. a bare heading) into the next one, keeping the next
+    one's path (ancestors come first, so it is never the wrong label), so each section is worth
+    one contexts call. A tiny last section joins the previous one instead."""
     out: list[Section] = []
     carry: Section | None = None
     for sec in secs:
         if carry:
-            path = carry.path if _depth(carry.path) > _depth(sec.path) else sec.path
-            sec = Section(path, carry.lines + sec.lines)
+            sec = Section(sec.path, carry.lines + sec.lines)
         carry = sec if len("\n".join(x.text for x in sec.lines).strip()) < MIN_CHARS else None
         if not carry:
             out.append(sec)
