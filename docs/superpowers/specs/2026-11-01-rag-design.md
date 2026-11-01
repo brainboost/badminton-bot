@@ -85,7 +85,8 @@ Anti-goals
 ### 5.1 Ingest script
 
 `uv run scripts/ingest.py FILE... --profile bboost`
-- Loads config (database URL, Cloudflare credentials, bucket name) from SSM through the profile.
+- Loads config (database URL, Cloudflare credentials) from SSM and the bucket name from the
+  stack output, through the profile.
 - Runs `ingest(name, data)` per file and prints its summary or the failure reason; one failed
   file doesn't stop the rest.
 
