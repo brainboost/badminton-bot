@@ -1,7 +1,7 @@
 """Cloudflare Workers AI REST client: embeddings, reranker, Clef scorer, JSON chat."""
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
@@ -17,6 +17,8 @@ QUERY_INSTRUCTION = (
     "from rules, regulations and guides that answer it"
 )
 EMBED_BATCH = 50
+CHAT_MAX_TOKENS = 4096  # explicit: the default cut off longer JSON replies
+CHAT_TIMEOUT_S = 180  # ingest-only; a 10-chunk contexts reply (with reasoning) takes > 30 s
 
 # Injected by tests; None means the real network.
 _transport: httpx.AsyncBaseTransport | None = None
@@ -29,12 +31,12 @@ class CloudflareError(Exception):
 @dataclass(frozen=True)
 class Workers:
     account_id: str
-    token: str
+    token: str = field(repr=False)
 
-    async def _run(self, model: str, body: dict) -> Any:
+    async def _run(self, model: str, body: dict, timeout: float = 30) -> Any:
         url = f"https://api.cloudflare.com/client/v4/accounts/{self.account_id}/ai/run/{model}"
         # A new client per call: its connections belong to the current event loop (see llm.py).
-        async with httpx.AsyncClient(timeout=30, transport=_transport) as client:
+        async with httpx.AsyncClient(timeout=timeout, transport=_transport) as client:
             try:
                 resp = await client.post(
                     url, json=body, headers={"Authorization": f"Bearer {self.token}"}
@@ -90,9 +92,14 @@ class Workers:
                     {"role": "user", "content": prompt},
                 ],
                 "response_format": {"type": "json_object"},
+                "max_tokens": CHAT_MAX_TOKENS,
             },
+            timeout=CHAT_TIMEOUT_S,
         )
-        return json.loads(res["choices"][0]["message"]["content"])
+        choice = res["choices"][0]
+        if choice.get("finish_reason") == "length":
+            raise CloudflareError(f"{CHAT_MODEL}: reply cut off at max_tokens")
+        return json.loads(choice["message"]["content"])
 
 
 def workers(cfg: Config) -> Workers | None:

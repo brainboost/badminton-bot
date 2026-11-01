@@ -1,3 +1,4 @@
+import asyncio
 from types import SimpleNamespace as NS
 
 import pytest
@@ -93,6 +94,7 @@ def llm_says(monkeypatch):
 
     def install(reply):
         async def answer(text, model, deps, now, **kwargs):
+            install.deps = deps
             if isinstance(reply, BaseException):
                 raise reply
             return reply if isinstance(reply, llm.Answer) else llm.Answer(text=reply)
@@ -136,7 +138,9 @@ async def test_chat_records_eval_after_reply_in_log_mode(llm_says, monkeypatch):
         return evals.Scores(0.7, 0.8, 0.9, "ok", top_relevance=0.9)
 
     monkeypatch.setattr(bot.evals, "judge", judge)
-    await bot.chat(msg, llm_model=None, db=db, user=USER, workers=object(), rag_eval="log")
+    workers = object()
+    await bot.chat(msg, llm_model=None, db=db, user=USER, workers=workers, rag_eval="log")
+    assert llm_says.deps.workers is workers  # the search tool is offered only with workers
     (row,) = db.evals
     assert row["chunk_ids"] == [11] and row["answer_model"] == "m1" and row["status"] == "ok"
     assert row["retried"] is False and row["latency_ms"] >= 0
@@ -447,3 +451,34 @@ async def test_later_no_erases_what_was_stored():
     cb = Callback("consent:no")
     await bot.consent(cb, db=db, user=db.user)
     assert db.forgotten == [5]
+
+
+async def test_consent_prompt_comes_before_log_mode_judging(llm_says, monkeypatch):
+    llm_says(llm.Answer(text="ans", hits=[HIT], topic="rules"))
+    db, msg = ProfileDb(), Msg("service height?")
+
+    async def judge(*args):
+        assert buttons(msg.answers[-1]) == ["consent:yes", "consent:no"]
+        return evals.Scores(0.7, 0.8, 0.9, "ok")
+
+    monkeypatch.setattr(bot.evals, "judge", judge)
+    await bot.chat(msg, llm_model=None, db=db, user=db.user, workers=object(), rag_eval="log")
+    assert len(db.evals) == 1
+
+
+async def test_latency_covers_answer_and_judge_not_telegram(llm_says, monkeypatch):
+    llm_says(llm.Answer(text="ans", hits=[HIT], topic="rules"))
+
+    class SlowReply(FakeChatMessage):
+        async def reply(self, text, **kwargs):
+            await asyncio.sleep(0.3)
+
+    async def judge(*args):
+        return evals.Scores(0.7, 0.8, 0.9, "ok")
+
+    monkeypatch.setattr(bot.evals, "judge", judge)
+    db = FakeDb()
+    await bot.chat(
+        SlowReply("q"), llm_model=None, db=db, user=USER, workers=object(), rag_eval="log"
+    )
+    assert db.evals[0]["latency_ms"] < 200

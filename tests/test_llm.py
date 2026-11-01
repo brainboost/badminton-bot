@@ -1,3 +1,4 @@
+import asyncio
 import json
 import time
 from datetime import UTC, datetime
@@ -392,3 +393,54 @@ async def test_feedback_past_deadline_skips_rewrite(monkeypatch):
         started=time.monotonic() - 100,
     )
     assert out.text == "draft" and out.scores is None and calls == [] and not out.retried
+
+
+async def test_search_failure_tells_the_model_and_records_nothing():
+    class BrokenDb:
+        async def hybrid_search(self, *args, **kwargs):
+            raise OSError("Neon down")
+
+    seen = []
+
+    def respond(messages, info):
+        returns = [p for m in messages for p in m.parts if isinstance(p, ToolReturnPart)]
+        if not returns:
+            return ModelResponse(
+                parts=[ToolCallPart("search_knowledge", {"query": "q", "topic": "rules"})]
+            )
+        seen.append(returns[0].content)
+        return ModelResponse(parts=[TextPart("from memory")])
+
+    d = deps(db=BrokenDb())
+    d.workers = FakeWorkers()
+    out = await llm.answer("serve?", FunctionModel(respond), d, NOW, rag_eval="feedback")
+    assert out.text == "from memory" and d.retrievals == [] and out.hits == []
+    assert seen == [llm.SEARCH_UNAVAILABLE]
+
+
+async def test_feedback_empty_hits_skip_evaluation(monkeypatch):
+    class EmptyDb:
+        async def hybrid_search(self, *args, **kwargs):
+            return []
+
+    calls = judging(monkeypatch)
+    d = deps(db=EmptyDb())
+    d.workers = FakeWorkers()
+    out = await llm.answer("serve?", searching("draft"), d, NOW, rag_eval="feedback")
+    assert out.text == "draft" and out.hits == [] and out.scores is None and calls == []
+
+
+async def test_feedback_rewrite_past_budget_keeps_draft(monkeypatch):
+    left = [LOW]
+
+    async def judge(workers, question, hits, topic, answer):
+        if left:
+            return left.pop(0)
+        await asyncio.sleep(5)  # the re-judge hangs
+
+    monkeypatch.setattr(llm.evals, "judge", judge)
+    monkeypatch.setattr(llm.evals, "BUDGET_S", 0.2)
+    out = await llm.answer(
+        "serve?", searching("draft", "second"), searching_deps(), NOW, rag_eval="feedback"
+    )
+    assert (out.text, out.low_confidence, out.retried, out.scores) == ("draft", True, False, LOW)

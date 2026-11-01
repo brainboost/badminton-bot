@@ -1,5 +1,6 @@
 """Free-text answers: free OpenRouter models first, then freellmpool's keyless providers."""
 
+import asyncio
 import logging
 import time
 from dataclasses import dataclass, field
@@ -109,6 +110,9 @@ SEARCH_POLICY = (
 )
 
 
+SEARCH_UNAVAILABLE = "Knowledge search is unavailable right now; follow the answer policy."
+
+
 def search_instructions(deps: ChatDeps) -> str:
     return SEARCH_POLICY if deps.workers else ""
 
@@ -130,7 +134,11 @@ async def search_knowledge(
 ) -> str:
     """Search the club's documents: badminton rules, BWF regulations, technique, equipment.
     Use topic "rules" for rules and regulations, "other" for everything else."""
-    r = await retrieve.search(run.deps.db, run.deps.workers, query, topic)
+    try:
+        r = await retrieve.search(run.deps.db, run.deps.workers, query, topic)
+    except Exception:  # e.g. Neon down: answer by the policy rather than not at all
+        log.warning("knowledge search failed", exc_info=True)
+        return SEARCH_UNAVAILABLE
     run.deps.retrievals.append(r)
     return retrieve.render(r)
 
@@ -304,30 +312,36 @@ async def answer(
     if not deps.retrievals or rag_eval == "off":
         return out
     out.hits, out.topic = evals.merge(deps.retrievals)
+    if not out.hits:
+        return out  # searched, found nothing: nothing to judge against
     if rag_eval != "feedback" or time.monotonic() - started > evals.DEADLINE_S:
         return out  # log: the bot judges after replying
     out.scores = await evals.judge(deps.workers, text, out.hits, out.topic, out.text)
     if not evals.needs_rewrite(out.scores, out.topic):
         return out
-    try:
+
+    async def rewrite() -> Answer:
         retry = await agent.run(
             evals.critique(out.scores, out.topic),
             model=model,
             deps=deps,
             message_history=result.all_messages(),
         )
-    except Exception:  # a failed rewrite must not cost the user the draft
+        hits, topic = evals.merge(deps.retrievals)  # the rewrite may have searched again
+        scores = await evals.judge(deps.workers, text, hits, topic, retry.output)
+        return Answer(
+            retry.output,
+            low_confidence=evals.needs_rewrite(scores, topic),
+            scores=scores,
+            retried=True,
+            hits=hits,
+            topic=topic,
+            model_name=retry.response.model_name or out.model_name,
+        )
+
+    try:  # bounded: the worker Lambda times out at 300 s with no retry
+        return await asyncio.wait_for(rewrite(), evals.BUDGET_S - (time.monotonic() - started))
+    except Exception:  # a failed or late rewrite must not cost the user the draft
         log.warning("rewrite failed", exc_info=True)
         out.low_confidence = True
         return out
-    hits, topic = evals.merge(deps.retrievals)  # the rewrite may have searched again
-    scores = await evals.judge(deps.workers, text, hits, topic, retry.output)
-    return Answer(
-        retry.output,
-        low_confidence=evals.needs_rewrite(scores, topic),
-        scores=scores,
-        retried=True,
-        hits=hits,
-        topic=topic,
-        model_name=retry.response.model_name or out.model_name,
-    )

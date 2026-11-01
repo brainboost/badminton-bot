@@ -252,10 +252,12 @@ async def chat(
         ctx = history.UserContext.empty()
     try:
         async with ChatActionSender.typing(bot=message.bot, chat_id=message.chat.id):
-            deps = llm.ChatDeps(ctx=ctx, db=db, user_id=user["id"])
+            deps = llm.ChatDeps(ctx=ctx, db=db, user_id=user["id"], workers=workers)
+            asked = time.monotonic()
             result = await llm.answer(
                 text, llm_model, deps, now, rag_eval=rag_eval, started=started
             )
+            answer_s = time.monotonic() - asked  # eval latency: answer + judge, not Telegram
     except FallbackExceptionGroup:
         log.exception("all LLM providers failed")
         await message.answer(t("llm_unavailable", lang_of(message.from_user)))
@@ -274,21 +276,6 @@ async def chat(
         await history.save_turn(db, user, message.chat.id, text, reply)
     except Exception:
         log.exception("saving chat history failed")
-    if result.hits and rag_eval != "off":
-        try:
-            scores = result.scores
-            if scores is None:
-                scores = await evals.judge(workers, text, result.hits, result.topic, reply)
-            await evals.record(
-                db,
-                scores,
-                chunk_ids=[h.chunk_id for h in result.hits],
-                retried=result.retried,
-                answer_model=result.model_name,
-                latency_ms=round((time.monotonic() - started) * 1000),
-            )
-        except Exception:
-            log.exception("recording rag eval failed")
     if (
         message.chat.type == "private"
         and user["memory_consent"] is None
@@ -296,6 +283,23 @@ async def chat(
     ):
         await db.update_user(user["id"], onboarding="consent")  # ask once, not every message
         await ask_consent(message, lang_of(message.from_user))
+    if result.hits and rag_eval != "off":
+        try:
+            scores, judge_s = result.scores, 0.0
+            if scores is None:
+                judged = time.monotonic()
+                scores = await evals.judge(workers, text, result.hits, result.topic, reply)
+                judge_s = time.monotonic() - judged
+            await evals.record(
+                db,
+                scores,
+                chunk_ids=[h.chunk_id for h in result.hits],
+                retried=result.retried,
+                answer_model=result.model_name,
+                latency_ms=round((answer_s + judge_s) * 1000),
+            )
+        except Exception:
+            log.exception("recording rag eval failed")
 
 
 @router.errors()

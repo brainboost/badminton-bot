@@ -9,6 +9,7 @@ from .retrieve import CONTEXT_MIN, Hit, Retrieval
 GROUNDED_MIN = 0.6
 RELEVANT_MIN = 0.6
 DEADLINE_S = 90  # past this since the turn started, no rewrite: the user is already waiting
+BUDGET_S = 240  # rewrite + re-judge must end by then (worker Lambda timeout is 300 s)
 RETENTION = timedelta(days=90)
 
 

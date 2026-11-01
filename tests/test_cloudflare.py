@@ -110,6 +110,15 @@ async def test_chat_json_parses_content(monkeypatch):
     body = json.loads(seen[0].content)
     assert body["response_format"] == {"type": "json_object"}
     assert body["messages"][0] == {"role": "system", "content": "Reply with JSON only"}
+    assert body["max_tokens"] == cloudflare.CHAT_MAX_TOKENS
+
+
+async def test_chat_json_truncated_reply_raises(monkeypatch):
+    data = fixture("cf_chat.json")
+    data["result"]["choices"][0]["finish_reason"] = "length"
+    serve(monkeypatch, lambda req: httpx.Response(200, json=data))
+    with pytest.raises(CloudflareError, match="max_tokens"):
+        await W.chat_json("sport?")
 
 
 async def test_success_false_raises(monkeypatch):
