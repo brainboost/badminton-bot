@@ -70,8 +70,10 @@ failed.
 recall@5 and MRR. No LLM calls. Run it after every ingest or model change.
 Baseline: pending first real ingest.
 
-Before setting `rag_eval=feedback`, hand-label ~30 answers logged in `log` mode (EN/PL/RU, some
-deliberately ungrounded), compare with Clef per language, and set the thresholds from that.
+Before setting `rag_eval=feedback`, hand-label ~30 answers (EN/PL/RU, some deliberately
+ungrounded) taken from local runs or chat transcripts, score the same answers with a local Clef
+judge run (`evals.judge`), compare per language, and set the thresholds from that. `log` mode
+stores scores only, never question or answer text, so it can't supply the answers.
 
 ## Point the bot at the webhook
 `uv run scripts/set_webhook.py <WebhookUrl> --profile <profile>` sets the webhook for the bot whose token is in SSM

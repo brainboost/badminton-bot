@@ -111,10 +111,11 @@ Anti-goals
    - **Structured**:
      - Section boundaries come from headings when present. Otherwise the LLM gets numbered
        lines in windows and returns `[{line, title, level}]`.
-     - Split by section; sections over the size cap are split further at sentence/paragraph
+     - Split by section; sections under the minimum size merge into the next one (keeping the
+       deeper path); sections over the size cap are split further at sentence/paragraph
        boundaries.
-     - One LLM call per section writes a 1–2 sentence context for each of its chunks (what it
-       covers, how it fits the document).
+     - One LLM call per section (batches of 10 chunks) writes a 1–2 sentence context for each
+       of its chunks (what it covers, how it fits the document).
      - Each chunk gets `section` (path like `Laws > 9. Service`), `page`, and `context`.
    - **Plain**:
      - Split into sentences and embed them.
@@ -165,11 +166,11 @@ job's existing cleanup step (my call).
   2. One SQL query: top 20 by BM25 and top 20 by cosine, fused with reciprocal rank fusion
      (k=60), top 20 overall. Only chunks whose `embed_model` is the current model take part in
      the vector list.
-  3. Rerank those with `bge-reranker-base`. Raw score → sigmoid → `relevance` 0–1. Keep the
-     top 5, at most one chunk per (document, section), so copies don't crowd the list.
+  3. Rerank those with `bge-reranker-base`. Score (already 0–1 from the API) → `relevance`. Keep the
+     top 5, at most one chunk per (document, section) (chunks without a section count singly), so copies don't crowd the list.
 - Tool result for the model, per chunk: `[relevance 0.82] <title> › <section> (p. 12)\n<text>`.
   When every relevance is below the context threshold the hits are still returned, headed
-  "low relevance: these may not answer the question" (the reranker's sigmoid is not calibrated,
+  "low relevance: these may not answer the question" (the reranker's scores are not calibrated,
   so hiding them could tell the model the documents are silent when they aren't). The model then
   follows the answer policy (§3). An empty result says the knowledge base has nothing.
 - Agent instructions: always search for rules/regulations questions; search for technique,
@@ -203,7 +204,8 @@ After `agent.run`, if `deps.retrievals` is non-empty and `rag_eval != off`:
 - **Judge errors or quota**: `status = skipped`, answer sent unchanged.
 - **Deadline**: the worker has 300 s and the fallback chain alone can take ~240 s. If the turn
   has used more than 90 s when the judge would run, `feedback` behaves like `log` for that turn
-  (no rewrite).
+  (no rewrite). The rewrite and its judge must finish by 240 s into the turn; past that the
+  draft goes out with the low-confidence footer.
 
 Thresholds (context, groundedness, answer relevance): module constants, start at 0.5 / 0.6 / 0.6
 (my call). `feedback` stays off until the judge is checked against hand labels (§5.8):
