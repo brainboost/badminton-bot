@@ -64,6 +64,15 @@ failed.
 - `uv run pytest -m integration` RAG tests need a database with the `lakebase_text` extension
   (a Neon branch; local pgserver lacks it).
 
+### Retrieval quality
+`uv run scripts/rag_recall.py --profile bboost` runs the questions in `evals/questions.json`
+(`document` = `documents.name`, `section` = expected section path prefix) through `search` and prints
+recall@5 and MRR. No LLM calls. Run it after every ingest or model change.
+Baseline: pending first real ingest.
+
+Before setting `rag_eval=feedback`, hand-label ~30 answers logged in `log` mode (EN/PL/RU, some
+deliberately ungrounded), compare with Clef per language, and set the thresholds from that.
+
 ## Point the bot at the webhook
 `uv run scripts/set_webhook.py <WebhookUrl> --profile <profile>` sets the webhook for the bot whose token is in SSM
 `/badminton-bot/bot_token`, with the secret from `/badminton-bot/webhook_secret`. While n8n is

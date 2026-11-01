@@ -76,3 +76,20 @@ def render(r: Retrieval) -> str:
     if known and all(x < CONTEXT_MIN for x in known):
         return f"{LOW_RELEVANCE}\n\n{body}"
     return body
+
+
+def rank(hits: list[Hit], document: str, section: str) -> int | None:
+    """1-based rank of the first hit in `document` whose section starts with `section`."""
+    for i, h in enumerate(hits, 1):
+        if h.name == document and (h.section or "").startswith(section):
+            return i
+    return None
+
+
+def recall_summary(ranks: list[int | None]) -> tuple[float, float]:
+    """(recall@TOP, MRR) over the ranks of the expected hit."""
+    n = len(ranks) or 1
+    return (
+        sum(r is not None and r <= TOP for r in ranks) / n,
+        sum(1 / r for r in ranks if r) / n,
+    )
