@@ -58,6 +58,10 @@ async def test_embed_documents_batches_by_50(monkeypatch):
 async def test_embed_query_sends_instruction(monkeypatch):
     seen = serve(monkeypatch, reply("cf_embed_query.json"))
     vec = await W.embed_query("what is a fault")
+    assert cloudflare.QUERY_INSTRUCTION == (
+        "Given a badminton question, retrieve passages "
+        "from rules, regulations and guides that answer it"
+    )
     assert len(vec) == 1024
     assert json.loads(seen[0].content) == {
         "queries": ["what is a fault"],
@@ -65,7 +69,7 @@ async def test_embed_query_sends_instruction(monkeypatch):
     }
 
 
-async def test_rerank_aligns_by_id_and_squashes(monkeypatch):
+async def test_rerank_aligns_by_id(monkeypatch):
     # Out-of-order ids; the 0-1 scores come straight from the API (recorded in cf_rerank.json).
     body = fixture("cf_rerank.json")
     body["result"]["response"].reverse()

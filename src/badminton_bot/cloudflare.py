@@ -10,9 +10,12 @@ from badminton_bot.config import Config
 
 EMBED_MODEL = "@cf/qwen/qwen3-embedding-0.6b"
 RERANK_MODEL = "@cf/baai/bge-reranker-base"
-CLEF_MODEL = "@cf/cloudflare/clef-flash"
+JUDGE_MODEL = "@cf/cloudflare/clef-flash"
 CHAT_MODEL = "@cf/google/gemma-4-26b-a4b-it"
-QUERY_INSTRUCTION = "Given a web search query, retrieve relevant passages that answer the query"
+QUERY_INSTRUCTION = (
+    "Given a badminton question, retrieve passages "
+    "from rules, regulations and guides that answer it"
+)
 EMBED_BATCH = 50
 
 # Injected by tests; None means the real network.
@@ -67,7 +70,7 @@ class Workers:
 
     async def score(self, state: dict, questions: dict) -> dict[str, float | bool]:
         res = await self._run(
-            CLEF_MODEL, {"model": "clef-flash", "state": state, "questions": questions}
+            JUDGE_MODEL, {"model": "clef-flash", "state": state, "questions": questions}
         )
         out: dict[str, float | bool] = {}
         for qid, ans in res["answers"].items():
