@@ -176,7 +176,8 @@ After `agent.run`, if `deps.retrievals` is non-empty and `rag_eval != off`:
 
 - **Context relevance**: mean relevance of the chunks returned (no extra call).
 - **Judge** (Clef-flash, one call): question, the returned chunks, the answer →
-  `groundedness`, `answer_relevance` (0–1), `reason`.
+  `groundedness`, `answer_relevance` (0–1). Clef returns scores only, no text, so the
+  rewrite critique (`reason`) is templated from the failing scores (found while planning).
 - **`log` mode**: reply first, then judge and write the `rag_evals` row.
 - **`feedback` mode**: judge before replying.
   - Answer relevance below threshold, or groundedness below threshold on a `rules` turn: re-run the agent once with the judge's
