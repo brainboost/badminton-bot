@@ -20,6 +20,7 @@ QUESTIONS = Path(__file__).parent.parent / "evals" / "questions.json"
 
 
 async def main() -> int:
+    sys.stdout.reconfigure(encoding="utf-8")  # ✓/✗ on a cp1250 Windows console
     cfg = config.load()
     if not (workers := cloudflare.workers(cfg)):
         sys.exit("cloudflare_account_id / cloudflare_api_token missing in SSM")

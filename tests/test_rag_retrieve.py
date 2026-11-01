@@ -96,3 +96,29 @@ def test_render_low_relevance_keeps_hits():
 
 def test_render_nothing_found_when_empty():
     assert retrieve.render(retrieve.Retrieval("q", "rules", [])) == retrieve.NOTHING_FOUND
+
+
+async def test_rerank_input_skips_missing_context():
+    plain = {**row(0), "context": None}
+    w = FakeWorkers([0.5])
+    await retrieve.search(FakeDb([plain]), w, "q", "other")
+    assert w.reranked == ["text0"]
+
+
+async def test_plain_docs_without_sections_keep_top_hits():
+    rows = [row(i, section=None) for i in range(8)]
+    r = await retrieve.search(FakeDb(rows), FakeWorkers([0.5] * 8), "q", "other")
+    assert len(r.hits) == retrieve.TOP
+
+
+async def test_rerank_score_count_mismatch_counts_as_failure(caplog):
+    db = FakeDb([row(1, section="a"), row(2, section="b")])
+    r = await retrieve.search(db, FakeWorkers([0.9]), "q", "rules")
+    assert [h.chunk_id for h in r.hits] == [1, 2]
+    assert all(h.relevance is None for h in r.hits)
+    assert "rerank failed" in caplog.text
+
+
+async def test_embed_failure_is_logged(caplog):
+    await retrieve.search(FakeDb([row(1)]), FakeWorkers([0.9], embed_fails=True), "q", "other")
+    assert "embedding the query failed" in caplog.text

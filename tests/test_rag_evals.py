@@ -86,6 +86,7 @@ def test_critique_names_failing_scores_and_unused_sources():
     text = evals.critique(s, "rules")
     assert "groundedness 0.35" in text and "sources 2 and 4 unused" in text
     assert "facts not in the sources" in text and "answer relevance" not in text
+    assert text.endswith("Reply in the language of the user's original question.")
 
 
 class RecordDb:

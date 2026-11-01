@@ -1,8 +1,11 @@
 """Hybrid retrieval for the chat tool: embed, fuse (BM25 + vector), rerank, dedupe by section."""
 
+import logging
 from dataclasses import dataclass
 
 from ..cloudflare import EMBED_MODEL
+
+log = logging.getLogger(__name__)
 
 CANDIDATES = 20
 TOP = 5
@@ -37,15 +40,18 @@ async def search(db, workers, query: str, topic: str) -> Retrieval:
     try:
         embedding = await workers.embed_query(query)
     except Exception:  # ponytail: any Cloudflare failure degrades to BM25 only
+        log.warning("embedding the query failed; BM25 only", exc_info=True)
         embedding = None
     rows = await db.hybrid_search(query, embedding, EMBED_MODEL, limit=CANDIDATES)
     if not rows:
         return Retrieval(query, topic, [])
     try:
-        scores: list[float | None] = list(
-            await workers.rerank(query, [f"{r['context']}\n{r['text']}" for r in rows])
-        )
+        texts = ["\n".join(filter(None, (r["context"], r["text"]))) for r in rows]
+        scores: list[float | None] = list(await workers.rerank(query, texts))
+        if len(scores) != len(rows):
+            raise ValueError(f"rerank returned {len(scores)} scores for {len(rows)} passages")
     except Exception:
+        log.warning("rerank failed; fused order", exc_info=True)
         scores = [None] * len(rows)
     hits = [
         Hit(r["id"], r["document_id"], r["name"], r["title"], r["section"], r["page"], r["text"], s)
@@ -54,9 +60,10 @@ async def search(db, workers, query: str, topic: str) -> Retrieval:
     if scores[0] is not None:
         hits.sort(key=lambda h: h.relevance, reverse=True)  # stable: ties keep fused order
     seen, best = set(), []
-    for h in hits:
-        if (h.document_id, h.section) not in seen:
-            seen.add((h.document_id, h.section))
+    for h in hits:  # one hit per section; chunks of plain docs (no section) count singly
+        key = (h.document_id, h.section) if h.section is not None else ("chunk", h.chunk_id)
+        if key not in seen:
+            seen.add(key)
             best.append(h)
     return Retrieval(query, topic, best[:TOP])
 

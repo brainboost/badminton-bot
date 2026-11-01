@@ -111,7 +111,10 @@ def critique(s: Scores, topic: str) -> str:
         text += f"; sources {numbers + ' and ' if numbers else ''}{s.unused[-1]} unused"
     if s.unsupported:
         text += "; it states facts not in the sources"
-    return text + ". Rewrite using only the sources above, or say plainly what they don't cover."
+    return text + (
+        ". Rewrite using only the sources above, or say plainly what they don't cover."
+        " Reply in the language of the user's original question."
+    )
 
 
 async def record(
