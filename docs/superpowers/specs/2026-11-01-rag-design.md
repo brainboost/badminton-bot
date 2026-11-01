@@ -1,13 +1,13 @@
 # RAG knowledge base with live evaluation — design
 
-Date: 2026-11-01. Status: approved design, not implemented (branch `rag`).
+Date: 2026-11-01. Status: design, awaiting approval; not implemented (branch `rag`).
 Research behind the choices: `docs/superpowers/research/2026-11-01-rag-stack.md`.
 
 ## 1. Intent
 
 The chat assistant answers badminton questions (rules, BWF regulations, technique, equipment)
-from a knowledge base the group's admins fill by sending documents to the bot, instead of from
-the model's memory. It replaces the n8n QA agent's Qdrant tool.
+from a knowledge base the maintainer fills with a local ingestion script, instead of from the
+model's memory. It replaces the n8n QA agent's Qdrant tool.
 
 Two things matter more than retrieval quality, which we tune later:
 
@@ -21,8 +21,7 @@ Two things matter more than retrieval quality, which we tune later:
 ## 2. Goals, non-goals, anti-goals
 
 Goals
-- `/ingest` bot command for admins: PDF, DOCX, MD, TXT up to 10 MB.
-- An offline ingestion script running the same pipeline, for bigger files.
+- A local ingestion script (manual task): PDF, DOCX, MD, TXT, no size limit.
 - Hybrid retrieval: BM25 (exact words, rule numbers, names) and vector search, fused by rank,
   then reranked.
 - RAG triad on every turn that retrieved; a global switch `off | log | feedback`.
@@ -31,14 +30,15 @@ Goals
 
 Non-goals (now)
 - Images: text only. No captioning, no image embeddings, no images in replies.
-- Doc management in the bot (`/docs`, delete). A same-name re-ingest replaces; anything else
+- Ingestion from Telegram (`/ingest`), and doc management in the bot (`/docs`, delete).
+  Ingestion is a manual task for now. A same-name re-ingest replaces; anything else
   via SQL or a script.
 - Other QA tools from n8n (web search, Wikipedia, calculator).
 - Retrieval quality work (query expansion, tuning k and thresholds, eval datasets).
 - Migrating n8n's Qdrant vectors. The base is refilled from source files.
 
 Anti-goals
-- Non-admins able to change what every user is told.
+- Bot users able to change what every user is told.
 - Evaluation blocking or breaking an answer. A failed or exhausted judge means "skipped",
   never "no answer".
 - Storing users' questions or answers for evaluation. Consent covers chat memory only.
@@ -48,10 +48,7 @@ Anti-goals
 
 | Topic | Decision |
 |---|---|
-| Who ingests | Admins only: Telegram user ids in SSM `admin_ids` (comma-separated). |
-| Ingest UX | `/ingest`, then send files as Telegram documents. Bot replies "queued", later a summary. Same filename replaces the old version. No URLs. |
-| Size limit | Over 10 MB: reply with the offline-script command instead of ingesting. |
-| Where | Separate `Ingest` Lambda, async-invoked by the worker. |
+| Ingestion | Manual: `scripts/ingest.py` run locally by the maintainer. No `/ingest` command, no ingest Lambda (dropped after the first draft). Same filename replaces the old version. |
 | Retrieval | On demand: a `search_knowledge` tool the agent calls (the n8n way), query in English. |
 | Evals when | On every agent run that called `search_knowledge` at least once; never otherwise. |
 | Evals in context | Before generation: per-chunk relevance in the tool result. After: judge; in `feedback` mode one rewrite with the critique, then a confidence footer if still low. |
@@ -82,28 +79,20 @@ Anti-goals
   only. Hence Cloudflare.
 - Free OpenRouter chat models: 50 requests/day account-wide, so nothing in RAG uses them except
   the existing answering agent.
-- Bot API downloads are capped at 20 MB; our own cap is 10 MB.
 
 ## 5. How it works
 
-### 5.1 Ingest flow (bot)
+### 5.1 Ingest script
 
-1. An admin sends `/ingest` in a private chat. The bot answers "send files; /cancel to stop" and
-   marks the user as ingesting (`users.onboarding = 'ingest'`, the existing state column).
-   Non-admins get `ingest_forbidden`.
-2. Each document message from an ingesting admin:
-   - Over 10 MB, or not PDF/DOCX/MD/TXT: reply with the reason. Oversized files get the
-     offline-script command.
-   - Otherwise async-invoke `Ingest` with
-     `{chat_id, user_id, lang, file_id, file_name, file_size}` and reply `ingest_queued`.
-3. Ingesting mode ends on `/cancel` or after 30 minutes without a document (my call).
+`uv run scripts/ingest.py FILE... --profile bboost`
+- Loads config (database URL, Cloudflare credentials, bucket name) from SSM through the profile.
+- Runs `ingest(name, data)` per file and prints its summary or the failure reason; one failed
+  file doesn't stop the rest.
 
-### 5.2 Ingest pipeline (`Ingest` Lambda and `scripts/ingest.py`)
-
-One function, `ingest(name, data: bytes) -> summary`, used by both entry points.
+### 5.2 Ingest pipeline (`rag/ingest.py`)
 
 1. **Store original**: sha256 of the bytes.
-   - Same hash already ingested: reply "already in the base", stop.
+   - Same hash already ingested: report "already in the base", skip.
    - Otherwise put the file to S3 at `originals/<sha256>/<file_name>`.
 2. **Extract text** to a light markdown-ish form keeping page numbers:
    - PDF: `pypdf`.
@@ -131,8 +120,8 @@ One function, `ingest(name, data: bytes) -> summary`, used by both entry points.
 5. **Embed**: `context + text` per chunk, batched, Cloudflare `qwen3-embedding-0.6b`.
 6. **Write**, one transaction: replace any document with the same `name` (cascade deletes its
    chunks), insert document and chunks.
-7. **Reply** `ingest_done`: title, kind, chunk count, seconds. On failure `ingest_failed` with
-   a short reason. Nothing partial is written.
+7. **Summary**: title, kind, chunk count, seconds. On failure a short reason. Nothing partial
+   is written.
 
 Sizes, breakpoint percentile, and window sizes are builder's choice. n8n used 50–500 tokens.
 
@@ -143,7 +132,7 @@ CREATE EXTENSION IF NOT EXISTS vector;
 CREATE EXTENSION IF NOT EXISTS lakebase_text;
 
 documents(id, name UNIQUE, sha256 UNIQUE, s3_key, kind, title, language, topics TEXT[],
-          chunks INT, ingested_by BIGINT, created TIMESTAMPTZ)
+          chunks INT, created TIMESTAMPTZ)
 chunks(id, document_id → documents ON DELETE CASCADE, ord, text, context, section, page,
        tsv TSVECTOR (set on insert: english config over document title + section + context
                      + text; not a generated column, since the title lives in documents),
@@ -205,33 +194,21 @@ Thresholds (context, groundedness, answer relevance): module constants, start at
 - SSM:
   - `cloudflare_account_id`, `cloudflare_api_token` (Workers AI scope only; created with the
     Cloudflare tools).
-  - `admin_ids`.
   - `rag_eval` (default `log` if missing).
-  - All optional in `config.py`. Without Cloudflare values the tool isn't registered and
-    `/ingest` replies "not configured".
+  - `knowledge_bucket` is not in SSM: the script reads it from the stack output.
+  - All optional in `config.py`. Without Cloudflare values the tool isn't registered.
 - `rag_eval` is read with the rest of the config at cold start. A change takes effect on the
   next cold start, or immediately with a redeploy. Accepted for a global switch (my call).
 - CDK:
   - `KnowledgeOriginals` S3 bucket, retained on stack delete, private.
-  - `Ingest` function: handler `handlers.ingest`, 900 s, 1024 MB, retry 0, `HOME=/tmp`.
-    Read/write on the bucket. Error alarm like the worker's.
-  - Worker gets `INGEST_FUNCTION` and invoke permission.
-- New dependencies: `pypdf`, `python-docx`. Cloudflare is called over plain `httpx` (already a
+  - No new Lambda. The worker needs no bucket access (only the script reads/writes it).
+- New dependencies: `pypdf`, `python-docx` (dev/script group is enough if the Lambda never
+  imports `rag/ingest.py`; builder's call). Cloudflare is called over plain `httpx` (already a
   dependency). No RAG/eval framework.
 
 ### 5.7 i18n keys (EN/PL/RU)
 
-`ingest_start`, `ingest_forbidden`, `ingest_not_configured`, `ingest_bad_type`,
-`ingest_too_big` (with the offline command), `ingest_queued`, `ingest_duplicate`,
-`ingest_done`, `ingest_failed`, `ingest_cancelled`, `rag_low_confidence`; `/ingest` added to
-help for admins only (or not at all; builder's call).
-
-### 5.8 Offline script
-
-`uv run scripts/ingest.py FILE... --profile bboost`
-- Loads config from SSM through the profile.
-- Same `ingest()` call, with the same limits except size.
-- Prints the summary per file.
+`rag_low_confidence` only.
 
 ## 6. Testing
 
@@ -240,7 +217,7 @@ help for admins only (or not at all; builder's call).
   - RRF fusion and degradations
   - tool result formatting and the "nothing relevant" path
   - eval modes: off, log, feedback, retry, footer, skipped
-  - admin gate, size limit, ingest mode
+  - ingest pipeline end to end with fakes (duplicate hash, same-name replace, failure rollback)
 - Integration tests (`-m integration`): local pgserver has no `lakebase_text`, so retrieval SQL
   runs against a Neon branch via `TEST_DATABASE_URL`. Tests needing it skip when the extension
   is missing.
@@ -264,4 +241,4 @@ help for admins only (or not at all; builder's call).
 - Clef as a judge is unbenchmarked. Scores may be noisy; `log` mode first, `feedback` once the
   numbers look sane.
 - Free daily allowance (10k neurons) shared by embed, rerank, judge, and ingestion. A big
-  ingest can starve evals for the day; evals degrade to `skipped`.
+  ingest can starve evals for the day; evals degrade to `skipped`. Run big ingests at night.
