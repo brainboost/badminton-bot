@@ -42,13 +42,13 @@ class FakeWorkers:
         return self.scores
 
 
-async def test_search_reranks_and_keeps_top_5():
+async def test_search_blends_fused_and_rerank_order_keeps_top_5():
     rows = [row(i, doc=i, section=f"s{i}") for i in range(8)]
-    scores = [i / 10 for i in range(8)]
+    scores = [0.5, 0.4, 0.3, 0.2, 0.1, 0.0, 0.05, 0.9]  # the reranker loves the last fused row
     db, w = FakeDb(rows), FakeWorkers(scores)
     r = await retrieve.search(db, w, "q", "rules")
-    assert [h.chunk_id for h in r.hits] == [7, 6, 5, 4, 3]
-    assert r.hits[0].relevance == 0.7 and r.topic == "rules" and r.query == "q"
+    assert [h.chunk_id for h in r.hits] == [0, 1, 2, 7, 3]  # it gets a vote, not the final say
+    assert r.hits[0].relevance == 0.5 and r.topic == "rules" and r.query == "q"
     assert db.calls == [("q", [0.1], EMBED_MODEL, retrieve.CANDIDATES)]
     assert w.reranked[0] == "T0 > s0\nctx0\n\ntext0"  # navigation, context, text
 
@@ -59,10 +59,11 @@ async def test_search_bm25_only_when_embed_fails():
     assert db.calls[0][1] is None
 
 
-async def test_search_one_hit_per_section():
+async def test_search_keeps_chunks_of_one_section():
+    # packed chapters share a label but hold different text: no per-section dedupe
     db = FakeDb([row(1), row(2), row(3)])
     r = await retrieve.search(db, FakeWorkers([0.2, 0.9, 0.5]), "q", "rules")
-    assert [h.chunk_id for h in r.hits] == [2]
+    assert [h.chunk_id for h in r.hits] == [2, 1, 3]
 
 
 async def test_search_keeps_fused_order_when_rerank_fails():

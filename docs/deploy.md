@@ -73,7 +73,7 @@ failed.
 `uv run scripts/rag_recall.py --profile bboost` runs the questions in `evals/questions.json`
 (`document` = `documents.name`, `section` = expected section path prefix) through `search` and prints
 recall@5 and MRR. No LLM calls. Run it after every ingest or model change.
-Baseline (2026-11-02, BWF Laws Section 4.1 v5.0, 39 questions incl. 2 PL + 2 RU): recall@5 0.90 · MRR 0.70.
+Baseline (2026-11-02, BWF Laws 4.1 v5.0 + Vocabulary 4.1.5 v7.0, 42 questions incl. 2 PL + 2 RU, section packing + rerank blend): recall@5 0.95 · MRR 0.87 (chunk-per-clause + rerank-only was 0.90 · 0.70).
 
 Before setting `rag_eval=feedback`, hand-label ~30 answers (EN/PL/RU, some deliberately
 ungrounded) taken from local runs or chat transcripts, score the same answers with a local Clef
