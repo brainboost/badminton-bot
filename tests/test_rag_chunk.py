@@ -38,30 +38,49 @@ def test_wrapped_line_starting_with_a_number_is_not_a_clause():
     ]
 
 
-def test_tiny_sections_merge_into_the_next_keeping_its_path():
-    body = "x" * MIN_CHARS
+def test_pack_keeps_chapters_apart_and_labels_with_the_shared_ancestor():
+    big = "x" * 1500
     secs = [
         chunk.Section("Laws", L("# Laws")),
         chunk.Section("Laws > 9. Service", L("9. Service")),
-        chunk.Section("Laws > 9. Service > 9.1 Correct", L("9.1 Correct", body)),
-        chunk.Section("Laws > 10. Faults", L("10. Faults", body)),
+        chunk.Section("Laws > 9. Service > 9.1 Correct", L("9.1 Correct", big)),
+        chunk.Section("Laws > 10. Faults", L("10. Faults", big)),
         chunk.Section("Laws > 10. Faults > 10.1 Tail", L("10.1 Tail")),
     ]
-    out = chunk.merge_small(secs)
+    out = chunk.pack(secs)
     assert [(s.path, [x.text for x in s.lines]) for s in out] == [
-        ("Laws > 9. Service > 9.1 Correct", ["# Laws", "9. Service", "9.1 Correct", body]),
-        ("Laws > 10. Faults", ["10. Faults", body, "10.1 Tail"]),  # a tiny tail joins the previous
+        ("Laws", ["# Laws", "9. Service", "9.1 Correct", big]),
+        ("Laws > 10. Faults", ["10. Faults", big, "10.1 Tail"]),  # too big to join 9: own label
     ]
 
 
-def test_tiny_trailing_subsection_does_not_relabel_the_next_section():
+def test_pack_groups_one_line_items_under_their_chapter():
+    # Vocabulary: "5.30. You used your communication device." used to sit alone in a ~200-char
+    # chunk labelled "6. End of Game/Match".
+    items = [f"5.{i}. “Phrase number {i}.”" for i in range(1, 31)]
+    secs = [chunk.Section("5. Explanations", L("5. Explanations"))]
+    secs += [chunk.Section(f"5. Explanations > {t}", L(t)) for t in items]
+    secs += [
+        chunk.Section("6. End", L("6. End")),
+        chunk.Section("6. End > 6.1. Game won", L("6.1. Game won")),
+    ]
+    out = chunk.pack(secs)
+    assert [s.path for s in out] == ["5. Explanations", "6. End"]
+    assert out[0].lines[-1].text == items[-1]
+
+
+def test_pack_leaves_big_siblings_with_their_own_paths():
+    big = "x" * 1500
+    secs = [chunk.Section("9. S > 9.1 A", L(big)), chunk.Section("9. S > 9.2 B", L(big))]
+    assert [s.path for s in chunk.pack(secs)] == ["9. S > 9.1 A", "9. S > 9.2 B"]
+
+
+def test_pack_tiny_preamble_joins_the_first_section_big_one_stays():
     body = "x" * MIN_CHARS
-    secs = [
-        chunk.Section("Laws > Service", L("## Service", body)),
-        chunk.Section("Laws > Service > Let", L("### Let")),
-        chunk.Section("Laws > Faults", L("## Faults", body)),
-    ]
-    assert [s.path for s in chunk.merge_small(secs)] == ["Laws > Service", "Laws > Faults"]
+    tiny = [chunk.Section("", L("intro")), chunk.Section("1. X", L("1. X", body))]
+    assert [s.path for s in chunk.pack(tiny)] == ["1. X"]
+    big = [chunk.Section("", L(body)), chunk.Section("1. X", L("1. X", body))]
+    assert [s.path for s in chunk.pack(big)] == ["", "1. X"]
 
 
 def test_oversize_paragraph_sentences_rejoin_with_spaces():

@@ -59,23 +59,40 @@ def sections(lines: list[Line], boundaries: list[tuple[int, str, int]]) -> list[
     return out
 
 
-def merge_small(secs: list[Section]) -> list[Section]:
-    """Merge sections under MIN_CHARS (e.g. a bare heading) into the next one, keeping the next
-    one's path (ancestors come first, so it is never the wrong label), so each section is worth
-    one contexts call. A tiny last section joins the previous one instead."""
+def _size(sec: Section) -> int:
+    return len("\n".join(x.text for x in sec.lines).strip())
+
+
+def _common(a: str, b: str) -> str:
+    """Deepest shared ancestor of two section paths ("" if none)."""
+    out = []
+    for x, y in zip(a.split(" > "), b.split(" > "), strict=False):
+        if x != y:
+            break
+        out.append(x)
+    return " > ".join(out)
+
+
+def pack(secs: list[Section]) -> list[Section]:
+    """Pack consecutive sections that share an ancestor into groups of up to MAX_CHARS, labelled
+    with that ancestor. A run of one-line items ("5.30. You used your communication device.")
+    becomes one chunk under "5. Explanations for Warnings and Faults" instead of many tiny ones
+    under the wrong label, and nothing crosses into another chapter. A full group starts a new
+    one, so a long chapter keeps subsection labels; only a bare heading (a tiny group) may join
+    past MAX_CHARS (split() cuts later). A tiny untitled preamble joins the next section."""
     out: list[Section] = []
-    carry: Section | None = None
     for sec in secs:
-        if carry:
-            sec = Section(sec.path, carry.lines + sec.lines)
-        carry = sec if len("\n".join(x.text for x in sec.lines).strip()) < MIN_CHARS else None
-        if not carry:
-            out.append(sec)
-    if carry:
         if out:
-            out[-1] = Section(out[-1].path, out[-1].lines + carry.lines)
-        else:
-            out.append(carry)
+            prev = out[-1]
+            common = _common(prev.path, sec.path) if prev.path else ""
+            fits = _size(prev) + _size(sec) <= MAX_CHARS
+            if common and (fits or _size(prev) < MIN_CHARS):
+                out[-1] = Section(common, prev.lines + sec.lines)
+                continue
+            if not prev.path and _size(prev) < MIN_CHARS:
+                out[-1] = Section(sec.path, prev.lines + sec.lines)
+                continue
+        out.append(sec)
     return out
 
 

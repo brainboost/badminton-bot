@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import PurePath
 
 from badminton_bot import cloudflare
-from badminton_bot.rag import chunk, extract
+from badminton_bot.rag import chunk, extract, retrieve
 from badminton_bot.rag.extract import Line
 
 OUTLINE_WINDOW = 300
@@ -80,7 +80,9 @@ async def _outline(workers, lines: list[Line]) -> list[tuple[int, str, int]]:
     return out
 
 
-async def _contexts(workers, section: chunk.Section, pieces: list[str]) -> list[str | None]:
+async def _contexts(
+    workers, title: str, section: chunk.Section, pieces: list[str]
+) -> list[str | None]:
     """One context per piece, CONTEXT_BATCH pieces per call; a batch that comes back with the
     wrong number of contexts gets None for each of its pieces."""
     out: list[str | None] = []
@@ -88,8 +90,9 @@ async def _contexts(workers, section: chunk.Section, pieces: list[str]) -> list[
         batch = pieces[start : start + CONTEXT_BATCH]
         listing = "\n".join(f"[{i}] {p}" for i, p in enumerate(batch))
         res = await workers.chat_json(
-            f"Section: {section.path or '(untitled)'}\n\nFor each numbered chunk below write 1-2 "
-            "sentences that situate it within the section (what it is about and how it relates), "
+            f"Document: {title}\nSection: {section.path or '(untitled)'}\n\nFor each numbered "
+            "chunk below write 1-2 sentences that situate it within the document and section "
+            "(what it is about, who says or does it and when, how it relates), "
             'so it can be found by search. Reply with JSON {"contexts": [str, ...]} with exactly '
             f"{len(batch)} entries in order.\n\n{listing}"
         )
@@ -118,16 +121,16 @@ def _page_finder(lines: list[Line]):
     return find
 
 
-async def _structured(workers, lines: list[Line]) -> list[dict]:
+async def _structured(workers, lines: list[Line], title: str) -> list[dict]:
     bounds = chunk.heading_boundaries(lines)
     if len(bounds) < MIN_HEADINGS:
         bounds = await _outline(workers, lines)
     out = []
-    for section in chunk.merge_small(chunk.sections(lines, bounds)):
+    for section in chunk.pack(chunk.sections(lines, bounds)):
         if not _text(section.lines).strip():
             continue
         pieces = chunk.split(_text(section.lines))
-        contexts = await _contexts(workers, section, pieces)
+        contexts = await _contexts(workers, title, section, pieces)
         page_of = _page_finder(section.lines)
         out += [
             {
@@ -166,11 +169,14 @@ async def ingest(
 
     lines = extract.lines(name, data)
     info = await _analyse(workers, name, lines, chunk.signals(lines))
-    parts = await (_structured if info["kind"] == "structured" else _plain)(workers, lines)
+    if info["kind"] == "structured":
+        parts = await _structured(workers, lines, info["title"])
+    else:
+        parts = await _plain(workers, lines)
     if not parts:
         raise ValueError("no text to index")
 
-    inputs = [f"{p['context']}\n\n{p['text']}" if p["context"] else p["text"] for p in parts]
+    inputs = [retrieve.passage(info["title"], p["section"], p["context"], p["text"]) for p in parts]
     embeddings = await workers.embed_documents(inputs)
     chunks = [
         {**p, "ord": i, "embedding": e, "embed_model": cloudflare.EMBED_MODEL}

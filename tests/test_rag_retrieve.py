@@ -50,7 +50,7 @@ async def test_search_reranks_and_keeps_top_5():
     assert [h.chunk_id for h in r.hits] == [7, 6, 5, 4, 3]
     assert r.hits[0].relevance == 0.7 and r.topic == "rules" and r.query == "q"
     assert db.calls == [("q", [0.1], EMBED_MODEL, retrieve.CANDIDATES)]
-    assert w.reranked[0] == "ctx0\ntext0"
+    assert w.reranked[0] == "T0 > s0\nctx0\n\ntext0"  # navigation, context, text
 
 
 async def test_search_bm25_only_when_embed_fails():
@@ -102,7 +102,7 @@ async def test_rerank_input_skips_missing_context():
     plain = {**row(0), "context": None}
     w = FakeWorkers([0.5])
     await retrieve.search(FakeDb([plain]), w, "q", "other")
-    assert w.reranked == ["text0"]
+    assert w.reranked == ["T1 > s\n\ntext0"]
 
 
 async def test_plain_docs_without_sections_keep_top_hits():

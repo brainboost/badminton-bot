@@ -51,6 +51,7 @@ class FakeWorkers:
         return {"contexts": []}
 
     async def embed_documents(self, texts):
+        self.embedded = texts
         if self.fail_embed:
             raise cloudflare.CloudflareError("embed down")
         # deterministic: sentences mentioning nutrition point elsewhere from the rest
@@ -75,13 +76,16 @@ async def test_structured_doc_gets_sections_and_contexts():
     summary, _ = await run("laws.md", RULES, db, workers)
     doc, chunks = db.docs["laws.md"]
     assert (summary.status, summary.kind, summary.title) == ("ingested", "structured", "BWF Laws")
-    assert summary.chunks == len(chunks) > 3
+    assert summary.chunks == len(chunks) == 3
     assert doc["kind"] == "structured" and doc["topics"] == ["service"]
     sections = [c["section"] for c in chunks]
-    assert any(s and s.endswith("9.1 Correct service") for s in sections)
+    assert sections == ["Laws of Badminton", "9. Service", "10. Faults"]  # packed per chapter
     assert all(c["context"] and c["context"].startswith("ctx") for c in chunks)
     assert [c["ord"] for c in chunks] == list(range(len(chunks)))
     assert all(c["embed_model"] == cloudflare.EMBED_MODEL for c in chunks)
+    # navigation metadata travels with each chunk into the embedding and the contexts prompt
+    assert all(t.startswith("BWF Laws > ") for t in workers.embedded)
+    assert all("Document: BWF Laws" in p for p in workers.prompts if "with exactly" in p)
 
 
 async def test_plain_doc_semantic_chunks_without_context():

@@ -46,7 +46,7 @@ async def search(db, workers, query: str, topic: str) -> Retrieval:
     if not rows:
         return Retrieval(query, topic, [])
     try:
-        texts = ["\n".join(filter(None, (r["context"], r["text"]))) for r in rows]
+        texts = [passage(r["title"], r["section"], r["context"], r["text"]) for r in rows]
         scores: list[float | None] = list(await workers.rerank(query, texts))
         if len(scores) != len(rows):
             raise ValueError(f"rerank returned {len(scores)} scores for {len(rows)} passages")
@@ -66,6 +66,13 @@ async def search(db, workers, query: str, topic: str) -> Retrieval:
             seen.add(key)
             best.append(h)
     return Retrieval(query, topic, best[:TOP])
+
+
+def passage(title: str, section: str | None, context: str | None, text: str) -> str:
+    """What gets embedded and reranked: the chunk with its navigation (document > section) and
+    context, so an item like "You used your communication device." keeps its meaning."""
+    where = " > ".join(filter(None, (title, section)))
+    return "\n".join(filter(None, (where, context))) + "\n\n" + text
 
 
 def render(r: Retrieval) -> str:
