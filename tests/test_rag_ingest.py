@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from badminton_bot import cloudflare
+from badminton_bot.rag import ingest as ingest_mod
 from badminton_bot.rag.ingest import ingest
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -184,3 +185,29 @@ async def test_contexts_are_batched_and_a_bad_batch_only_loses_its_own():
     calls = [p for p in workers.prompts if "with exactly" in p]
     assert len(chunks) == 12 and len(calls) == 2
     assert [c["context"] is None for c in chunks] == [True] * 10 + [False] * 2
+
+
+async def test_llm_does_the_chat_workers_only_embed():
+    db, workers = FakeDb(), FakeWorkers(STRUCTURED, contexts_for_count, fail_chat=True)
+    llm = FakeWorkers(STRUCTURED, contexts_for_count)
+    summary = await ingest(
+        "laws.md", RULES, db=db, workers=workers, put_original=lambda k, b: None, llm=llm
+    )
+    assert summary.status == "ingested" and workers.prompts == [] and llm.prompts
+    assert workers.embedded  # embeddings still come from Workers AI
+
+
+async def test_contexts_prompt_carries_the_document_outline():
+    db, workers = FakeDb(), FakeWorkers(STRUCTURED, contexts_for_count)
+    await run("laws.md", RULES, db, workers)
+    calls = [p for p in workers.prompts if "with exactly" in p]
+    assert calls and all("Outline: Laws of Badminton; 9. Service; 10. Faults" in p for p in calls)
+
+
+def test_sample_takes_start_middles_and_end():
+    text = "".join(f"<{i:05d}>" for i in range(5000))  # 35,000 chars, every 7 chars a marker
+    s = ingest_mod._sample(text)
+    parts = s.split("\n[...]\n")
+    assert len(parts) == 5 and parts[0] == text[:1500] and parts[-1] == text[-500:]
+    assert [len(p) for p in parts[1:-1]] == [800, 800, 800]
+    assert ingest_mod._sample(s[:100]) == s[:100]  # short documents go whole

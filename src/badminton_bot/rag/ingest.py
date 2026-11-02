@@ -1,7 +1,8 @@
 """Ingest one document: hash, extract, analyse, chunk, embed, store original, write.
 
-Script-side only (never imported by the Lambda). Club documents go to Cloudflare chat only:
-any LLM or embedding error propagates, so a failed file writes nothing.
+Script-side only (never imported by the Lambda). Classify / outline / contexts go to `llm`
+(DeepSeek when its key is in SSM, else Workers AI's Gemma); embeddings to Workers AI. Any LLM
+or embedding error propagates, so a failed file writes nothing.
 """
 
 import bisect
@@ -17,7 +18,10 @@ from badminton_bot.rag import chunk, extract, retrieve
 from badminton_bot.rag.extract import Line
 
 OUTLINE_WINDOW = 300
-ANALYSE_CHARS = 3000
+# Classify on excerpts, not the whole file: start (title page, intro), evenly spaced middles
+# (deterministic: the same file classifies the same way) and the end.
+SAMPLE_START, SAMPLE_MIDDLE, SAMPLE_MIDDLES, SAMPLE_END = 1500, 800, 3, 500
+OUTLINE_CHARS = 1500  # chapter titles shown to each contexts call
 MIN_HEADINGS = 3
 CONTEXT_BATCH = 10  # chunks per contexts call
 
@@ -36,7 +40,16 @@ def _text(lines: list[Line]) -> str:
     return "\n".join(x.text for x in lines)
 
 
-async def _analyse(workers, name: str, lines: list[Line], signals: dict) -> dict:
+def _sample(text: str) -> str:
+    budget = SAMPLE_START + SAMPLE_MIDDLE * SAMPLE_MIDDLES + SAMPLE_END
+    if len(text) <= budget:
+        return text
+    step = len(text) // (SAMPLE_MIDDLES + 1)
+    middles = [text[step * k : step * k + SAMPLE_MIDDLE] for k in range(1, SAMPLE_MIDDLES + 1)]
+    return "\n[...]\n".join([text[:SAMPLE_START], *middles, text[-SAMPLE_END:]])
+
+
+async def _analyse(llm, name: str, lines: list[Line], signals: dict) -> dict:
     prompt = (
         "Classify this document from a badminton club's library. Reply with JSON "
         '{"kind": "structured" | "plain", "title": str, "language": ISO 639-1 code, '
@@ -44,9 +57,9 @@ async def _analyse(workers, name: str, lines: list[Line], signals: dict) -> dict
         "tables (rules, regulations); "
         '"plain" means flowing prose (guides, articles).\n'
         f"Structure signals: {json.dumps(signals)}\n\n"
-        f"Document start:\n{_text(lines)[:ANALYSE_CHARS]}"
+        f"Document excerpts (start, middle, end; [...] marks gaps):\n{_sample(_text(lines))}"
     )
-    res = await workers.chat_json(prompt)
+    res = await llm.chat_json(prompt)
     kind = res.get("kind")
     if kind not in ("structured", "plain"):
         kind = "structured" if signals["headings"] + signals["numbered"] >= 5 else "plain"
@@ -59,12 +72,12 @@ async def _analyse(workers, name: str, lines: list[Line], signals: dict) -> dict
     }
 
 
-async def _outline(workers, lines: list[Line]) -> list[tuple[int, str, int]]:
+async def _outline(llm, lines: list[Line]) -> list[tuple[int, str, int]]:
     out = []
     for start in range(0, len(lines), OUTLINE_WINDOW):
         window = lines[start : start + OUTLINE_WINDOW]
         numbered = "\n".join(f"{start + i}: {x.text}" for i, x in enumerate(window))
-        res = await workers.chat_json(
+        res = await llm.chat_json(
             "These are numbered lines of a document. List the section headings as JSON "
             '{"sections": [{"line": int, "title": str, "level": int}]} where level 1 is the '
             "top level. Use the line numbers shown. Reply with an empty list if there are none.\n\n"
@@ -81,16 +94,18 @@ async def _outline(workers, lines: list[Line]) -> list[tuple[int, str, int]]:
 
 
 async def _contexts(
-    workers, title: str, section: chunk.Section, pieces: list[str]
+    llm, title: str, outline: str, section: chunk.Section, pieces: list[str]
 ) -> list[str | None]:
     """One context per piece, CONTEXT_BATCH pieces per call; a batch that comes back with the
-    wrong number of contexts gets None for each of its pieces."""
+    wrong number of contexts gets None for each of its pieces. `outline` (the document's chapter
+    titles) tells the model where the section sits."""
     out: list[str | None] = []
     for start in range(0, len(pieces), CONTEXT_BATCH):
         batch = pieces[start : start + CONTEXT_BATCH]
         listing = "\n".join(f"[{i}] {p}" for i, p in enumerate(batch))
-        res = await workers.chat_json(
-            f"Document: {title}\nSection: {section.path or '(untitled)'}\n\nFor each numbered "
+        res = await llm.chat_json(
+            f"Document: {title}\nOutline: {outline}\n"
+            f"Section: {section.path or '(untitled)'}\n\nFor each numbered "
             "chunk below write 1-2 sentences that situate it within the document and section "
             "(what it is about, who says or does it and when, how it relates), "
             'so it can be found by search. Reply with JSON {"contexts": [str, ...]} with exactly '
@@ -121,16 +136,19 @@ def _page_finder(lines: list[Line]):
     return find
 
 
-async def _structured(workers, lines: list[Line], title: str) -> list[dict]:
+async def _structured(llm, lines: list[Line], title: str) -> list[dict]:
     bounds = chunk.heading_boundaries(lines)
     if len(bounds) < MIN_HEADINGS:
-        bounds = await _outline(workers, lines)
+        bounds = await _outline(llm, lines)
+    secs = chunk.pack(chunk.sections(lines, bounds))
+    chapters = dict.fromkeys(s.path.split(" > ")[0] for s in secs if s.path)
+    outline = "; ".join(chapters)[:OUTLINE_CHARS]
     out = []
-    for section in chunk.pack(chunk.sections(lines, bounds)):
+    for section in secs:
         if not _text(section.lines).strip():
             continue
         pieces = chunk.split(_text(section.lines))
-        contexts = await _contexts(workers, title, section, pieces)
+        contexts = await _contexts(llm, title, outline, section, pieces)
         page_of = _page_finder(section.lines)
         out += [
             {
@@ -160,7 +178,10 @@ async def ingest(
     db,
     workers,
     put_original: Callable[[str, bytes], None],
+    llm=None,
 ) -> Summary:
+    """`llm` (anything with `chat_json`) does classify / outline / contexts; default `workers`."""
+    llm = llm or workers
     t0 = time.monotonic()
     sha = hashlib.sha256(data).hexdigest()
     if await db.document_exists(sha):
@@ -168,9 +189,9 @@ async def ingest(
     s3_key = f"originals/{sha}/{name}"
 
     lines = extract.lines(name, data)
-    info = await _analyse(workers, name, lines, chunk.signals(lines))
+    info = await _analyse(llm, name, lines, chunk.signals(lines))
     if info["kind"] == "structured":
-        parts = await _structured(workers, lines, info["title"])
+        parts = await _structured(llm, lines, info["title"])
     else:
         parts = await _plain(workers, lines)
     if not parts:

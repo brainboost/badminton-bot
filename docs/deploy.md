@@ -58,10 +58,16 @@ retained on stack deletion, private). Ingest from your machine, not a Lambda:
 ```sh
 uv run scripts/ingest.py FILE... --profile bboost
 ```
-It extracts, chunks, contextualizes and embeds each file (Cloudflare Workers AI), stores chunks in
-Neon, uploads the original to `originals/<sha256>/<name>`, then runs `VACUUM ANALYZE chunks` to
-refresh BM25 statistics. Re-ingesting identical bytes reports `duplicate`. Exit code 1 if any file
-failed.
+It extracts, chunks, contextualizes and embeds each file, stores chunks in Neon, uploads the
+original to `originals/<sha256>/<name>`, then runs `VACUUM ANALYZE chunks` to refresh BM25
+statistics. Re-ingesting identical bytes reports `duplicate` (to re-process with new chunking,
+delete the `documents` row first). Exit code 1 if any file failed.
+
+Classify / outline / contexts use DeepSeek (`deepseek-v4-pro`, thinking off; a few cents per
+document) when `/badminton-bot/deepseek_api_key` (SecureString) exists; the script reads it
+directly, so the Lambda never sees it. `--llm deepseek-flash` or `--llm gemma` (Workers AI, free)
+for comparison. Documents then go to DeepSeek's API (China) — fine for public rules, decide per
+document for anything private. Embeddings always come from Workers AI.
 - Replacing a document leaves its old original in S3.
 - PDF figures are dropped (text and tables only).
 - Cloudflare's free allowance (10k neurons/day) is shared with the bot's live judge: run big
@@ -73,7 +79,7 @@ failed.
 `uv run scripts/rag_recall.py --profile bboost` runs the questions in `evals/questions.json`
 (`document` = `documents.name`, `section` = expected section path prefix) through `search` and prints
 recall@5 and MRR. No LLM calls. Run it after every ingest or model change.
-Baseline (2026-11-02, BWF Laws 4.1 v5.0 + Vocabulary 4.1.5 v7.0, 42 questions incl. 2 PL + 2 RU, section packing + rerank blend): recall@5 0.95 · MRR 0.87 (chunk-per-clause + rerank-only was 0.90 · 0.70).
+Baseline (2026-11-02, BWF Laws 4.1 v5.0 + Vocabulary 4.1.5 v7.0, 42 questions incl. 2 PL + 2 RU, section packing + rerank blend): contexts by deepseek-v4-pro recall@5 0.95 · MRR 0.93; deepseek-flash 0.93 · 0.92; gemma 0.95 · 0.87 (chunk-per-clause + rerank-only was 0.90 · 0.70).
 
 Before setting `rag_eval=feedback`, hand-label ~30 answers (EN/PL/RU, some deliberately
 ungrounded) taken from local runs or chat transcripts, score the same answers with a local Clef
