@@ -93,6 +93,8 @@ class Workers:
                 ],
                 "response_format": {"type": "json_object"},
                 "max_tokens": CHAT_MAX_TOKENS,
+                # Gemma thinks by default; hidden reasoning ate max_tokens on long documents.
+                "chat_template_kwargs": {"enable_thinking": False},
             },
             timeout=CHAT_TIMEOUT_S,
         )

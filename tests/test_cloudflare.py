@@ -111,6 +111,7 @@ async def test_chat_json_parses_content(monkeypatch):
     assert body["response_format"] == {"type": "json_object"}
     assert body["messages"][0] == {"role": "system", "content": "Reply with JSON only"}
     assert body["max_tokens"] == cloudflare.CHAT_MAX_TOKENS
+    assert body["chat_template_kwargs"] == {"enable_thinking": False}
 
 
 async def test_chat_json_truncated_reply_raises(monkeypatch):
