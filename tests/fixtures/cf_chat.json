@@ -1,0 +1,32 @@
+{
+ "result": {
+  "id": "2ac917237779451b8d02e8f43cbe54b9",
+  "object": "chat.completion",
+  "created": 1793560753,
+  "model": "@cf/google/gemma-4-26b-a4b-it-external",
+  "choices": [
+   {
+    "index": 0,
+    "message": {
+     "role": "assistant",
+     "content": "{\"sport\": \"Badminton\"}",
+     "reasoning_content": "*   Input: \"Give {\"sport\": name} for the game with a shuttlecock.\"\n    *   Constraint: \"Reply with JSON only\".\n    *   Target subject: A game played with a shuttlecock.\n\n    *   The sport played with a shuttlecock is Badminton.\n\n    *   Structure: `{\"sport\": \"Badminton\"}`\n\n    *   Check constraint: JSON only? Yes.\n    *   Check content: Correct sport? Yes."
+    },
+    "finish_reason": "stop",
+    "logprobs": null
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 34,
+   "completion_tokens": 111,
+   "total_tokens": 145,
+   "prompt_tokens_details": {
+    "cached_tokens": 0
+   },
+   "neurons": 3.3363635540008545
+  }
+ },
+ "success": true,
+ "errors": [],
+ "messages": []
+}

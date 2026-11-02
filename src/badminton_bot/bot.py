@@ -11,6 +11,7 @@ import html
 import logging
 import os
 import sys
+import time
 from datetime import UTC, datetime
 
 from aiogram import BaseMiddleware, Bot, Dispatcher, F, Router
@@ -30,9 +31,10 @@ from chatgpt_md_converter import telegram_format
 from pydantic_ai.exceptions import FallbackExceptionGroup
 from pydantic_ai.models import Model
 
-from . import dates, history, llm, show
+from . import cloudflare, config, dates, history, llm, show
 from .db import Db
 from .i18n import LANGS, t
+from .rag import evals
 
 log = logging.getLogger(__name__)
 router = Router()
@@ -217,6 +219,33 @@ async def show_command(message: Message, command: CommandObject, db: Db) -> None
     await message.answer(text)
 
 
+RAG_USAGE = "/rag list: ingested documents"
+
+
+def documents_text(docs: list[dict]) -> str:
+    if not docs:
+        return "No documents ingested."
+    lines = [
+        f"📄 <b>{html.escape(d['title'])}</b> · {d['chunks']} chunks · {d['kind']} · "
+        f"{d['language'] or '?'} · {d['created']:%Y-%m-%d}\n<code>{html.escape(d['name'])}</code>"
+        for d in docs
+    ]
+    return "\n\n".join(lines)
+
+
+@router.message(Command("rag"))
+async def rag_command(
+    message: Message, command: CommandObject, db: Db, admin_ids: frozenset[int] = frozenset()
+) -> None:
+    """Admins only (SSM admin_ids); anyone else gets silence, like an unknown command."""
+    if not (message.from_user and message.from_user.id in admin_ids):
+        return
+    if (command.args or "").split()[:1] == ["list"]:
+        await message.answer(documents_text(await db.documents()))
+    else:
+        await message.answer(RAG_USAGE)
+
+
 async def question(message: Message) -> str | None:
     """The text to answer: any private message; in groups only a mention or a reply to the bot."""
     text = message.text or ""
@@ -231,10 +260,19 @@ async def question(message: Message) -> str | None:
 
 
 @router.message(F.text, ~F.text.startswith("/"))
-async def chat(message: Message, llm_model: Model, db: Db, user: dict) -> None:
+async def chat(
+    message: Message,
+    llm_model: Model,
+    db: Db,
+    user: dict,
+    workers: cloudflare.Workers | None = None,
+    rag_eval: str = "off",
+    rag_debug: bool = False,
+) -> None:
     if not (text := await question(message)):
         return
     now = datetime.now(UTC)
+    started = time.monotonic()
     try:
         ctx = await history.load(db, user, message.chat.id, now)
     except Exception:  # memory is a bonus: answer without it rather than not at all
@@ -242,18 +280,42 @@ async def chat(message: Message, llm_model: Model, db: Db, user: dict) -> None:
         ctx = history.UserContext.empty()
     try:
         async with ChatActionSender.typing(bot=message.bot, chat_id=message.chat.id):
-            deps = llm.ChatDeps(ctx=ctx, db=db, user_id=user["id"])
-            reply = await llm.answer(text, llm_model, deps, now)
+            deps = llm.ChatDeps(ctx=ctx, db=db, user_id=user["id"], workers=workers)
+            asked = time.monotonic()
+            result = await llm.answer(
+                text, llm_model, deps, now, rag_eval=rag_eval, started=started
+            )
+            answer_s = time.monotonic() - asked  # eval latency: answer + judge, not Telegram
     except FallbackExceptionGroup:
         log.exception("all LLM providers failed")
         await message.answer(t("llm_unavailable", lang_of(message.from_user)))
         return
+    reply = result.text
+    scores, judge_s = result.scores, 0.0
+    if rag_debug and result.hits and scores is None:  # the tagline needs scores before replying
+        judged = time.monotonic()
+        try:
+            scores = await evals.judge(workers, text, result.hits, result.topic, reply)
+        except Exception:
+            log.exception("judging for the debug tagline failed")
+        judge_s = time.monotonic() - judged
+    shown = reply
+    if result.low_confidence:
+        shown += "\n\n" + t("rag_low_confidence", lang_of(message.from_user))
+    if rag_debug:
+        shown += "\n\n" + evals.tagline(
+            scores,
+            result.hits,
+            retried=result.retried,
+            model=result.model_name,
+            seconds=answer_s + judge_s,
+        )
     # Models write Markdown whatever we ask; convert it to Telegram HTML (escapes "<" and "&").
     # ponytail: no splitting past Telegram's 4096 chars; max_tokens keeps replies under it
     try:
-        await message.reply(telegram_format(reply))
+        await message.reply(telegram_format(shown))
     except TelegramBadRequest:  # HTML the converter got wrong: show the raw text instead
-        await message.reply(reply, parse_mode=None)
+        await message.reply(shown, parse_mode=None)
     try:
         await history.save_turn(db, user, message.chat.id, text, reply)
     except Exception:
@@ -265,6 +327,22 @@ async def chat(message: Message, llm_model: Model, db: Db, user: dict) -> None:
     ):
         await db.update_user(user["id"], onboarding="consent")  # ask once, not every message
         await ask_consent(message, lang_of(message.from_user))
+    if result.hits and rag_eval != "off":
+        try:
+            if scores is None:
+                judged = time.monotonic()
+                scores = await evals.judge(workers, text, result.hits, result.topic, reply)
+                judge_s = time.monotonic() - judged
+            await evals.record(
+                db,
+                scores,
+                chunk_ids=[h.chunk_id for h in result.hits],
+                retried=result.retried,
+                answer_model=result.model_name,
+                latency_ms=round((answer_s + judge_s) * 1000),
+            )
+        except Exception:
+            log.exception("recording rag eval failed")
 
 
 @router.errors()
@@ -285,10 +363,18 @@ def bot(token: str) -> Bot:
 
 
 async def main() -> None:
+    account, token = os.environ.get("CLOUDFLARE_ACCOUNT_ID"), os.environ.get("CLOUDFLARE_API_TOKEN")
+    rag_eval = os.environ.get("RAG_EVAL", "log")
+    rag_debug = os.environ.get("RAG_DEBUG", "off") == "on"
+    admin_ids = config.parse_ids(os.environ.get("ADMIN_IDS", ""))
     await dp.start_polling(
         bot(os.environ["BOT_TOKEN"]),
         database_url=os.environ["DATABASE_URL"],
         llm_model=llm.model(os.environ.get("OPENROUTER_API_KEY", "")),
+        workers=cloudflare.Workers(account, token) if account and token else None,
+        rag_eval=rag_eval if rag_eval in ("off", "log", "feedback") else "log",
+        rag_debug=rag_debug,
+        admin_ids=admin_ids,
     )
 
 

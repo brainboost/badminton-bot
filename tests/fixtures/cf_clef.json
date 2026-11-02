@@ -1,0 +1,35 @@
+{
+ "result": {
+  "model": "clef-flash",
+  "answers": {
+   "quality": {
+    "type": "score",
+    "score": 1.3302,
+    "legend": {
+     "0": "No",
+     "1": "Partly",
+     "2": "Mostly",
+     "3": "Fully"
+    },
+    "probabilities": {
+     "0": 0.2176,
+     "1": 0.3896,
+     "2": 0.2377,
+     "3": 0.1551
+    },
+    "confidence": 0.0396
+   },
+   "refused": {
+    "type": "noul",
+    "noul": 0.1875
+   }
+  },
+  "usage": {
+   "input_tokens": 264,
+   "output_tokens": 0
+  }
+ },
+ "success": true,
+ "errors": [],
+ "messages": []
+}

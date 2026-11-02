@@ -25,7 +25,7 @@ async def db():
         url, autocommit=True, row_factory=dict_row, prepare_threshold=None
     )
     await conn.execute(f"CREATE SCHEMA {schema}")
-    await conn.execute(f"SET search_path TO {schema}")
+    await conn.execute(f"SET search_path TO {schema}, public")
     for migration in sorted(Path("migrations").glob("*.sql")):
         await conn.execute(migration.read_text("utf-8"))
     yield Db(conn)
@@ -152,3 +152,136 @@ async def test_deleting_user_cascades_to_activity(db):
     await db.add_activity(6, 6, "command", "/show")
     await db.conn.execute("DELETE FROM users WHERE id = 6")
     assert await db.activity_count(6) == 0
+
+
+def emb(i: int) -> list[float]:
+    v = [0.0] * 1024
+    v[i] = 1.0
+    return v
+
+
+def doc(name: str, sha: str = "s") -> dict:
+    return {
+        "name": name,
+        "sha256": sha,
+        "s3_key": f"k/{name}",
+        "kind": "plain",
+        "title": name.title(),
+        "language": "en",
+        "topics": ["rules"],
+    }
+
+
+def chunk(ord: int, text: str, i: int, model: str = "m1", **kw) -> dict:
+    return {
+        "ord": ord,
+        "text": text,
+        "context": None,
+        "section": None,
+        "page": None,
+        "embedding": emb(i),
+        "embed_model": model,
+    } | kw
+
+
+async def count(db, table: str) -> int:
+    cur = await db.conn.execute(f"SELECT count(*) AS n FROM {table}")
+    return (await cur.fetchone())["n"]
+
+
+async def test_replace_document_inserts_and_replaces_by_name(db):
+    first = await db.replace_document(doc("laws", "a"), [chunk(0, "one", 0), chunk(1, "two", 1)])
+    second = await db.replace_document(doc("laws", "b"), [chunk(0, "three", 2)])
+    assert first != second
+    assert await count(db, "documents") == 1
+    cur = await db.conn.execute("SELECT text FROM chunks")
+    assert [r["text"] for r in await cur.fetchall()] == ["three"]
+    cur = await db.conn.execute("SELECT chunks FROM documents")
+    assert (await cur.fetchone())["chunks"] == 1
+
+
+async def test_document_exists_by_sha(db):
+    assert not await db.document_exists("abc")
+    await db.replace_document(doc("laws", "abc"), [chunk(0, "one", 0)])
+    assert await db.document_exists("abc")
+    assert not await db.document_exists("zzz")
+
+
+async def test_hybrid_search_finds_exact_rule_number_via_bm25(db):
+    await db.replace_document(
+        doc("laws"),
+        [
+            chunk(0, "Scoring uses rally points to 21.", 0),
+            chunk(1, "9.1.3 The server's racket shall be below the waist.", 1),
+            chunk(2, "Courts are 13.4 metres long.", 2),
+        ],
+    )
+    await db.vacuum_chunks()
+    rows = await db.hybrid_search("9.1.3", None, "m1")
+    assert rows[0]["text"].startswith("9.1.3")
+    assert rows[0]["name"] == "laws"
+    assert rows[0]["title"] == "Laws"
+
+
+async def test_bm25_ranks_after_vacuum_on_index_built_empty(db):
+    await db.replace_document(doc("a", "1"), [chunk(0, "shuttlecock feathers goose", 0)])
+    await db.replace_document(
+        doc("b", "2"), [chunk(0, "shuttlecock shuttlecock shuttlecock grip tape", 1)]
+    )
+    await db.vacuum_chunks()
+    rows = await db.hybrid_search("shuttlecock", None, "m1")
+    assert rows[0]["text"].startswith("shuttlecock shuttlecock")
+
+
+async def test_hybrid_search_ignores_other_embed_model(db):
+    await db.replace_document(doc("laws"), [chunk(0, "alpha", 0, "old"), chunk(1, "beta", 1, "m1")])
+    await db.vacuum_chunks()
+    rows = await db.hybrid_search("xyzzy", emb(0), "m1")
+    assert [r["text"] for r in rows] == ["beta"]
+
+
+async def test_hybrid_search_vector_only_when_no_word_matches(db):
+    await db.replace_document(doc("laws"), [chunk(0, "alpha", 0), chunk(1, "bravo", 1)])
+    await db.vacuum_chunks()
+    rows = await db.hybrid_search("xyzzy", emb(1), "m1")
+    assert rows[0]["text"] == "bravo"
+    assert rows[0]["rrf"] > 0
+
+
+async def test_hybrid_search_caps_results_at_limit(db):
+    await db.replace_document(doc("laws"), [chunk(i, f"shuttle rule {i}", i) for i in range(30)])
+    await db.vacuum_chunks()
+    rows = await db.hybrid_search("shuttle", emb(0), "m1")
+    assert len(rows) <= 20
+    assert len(await db.hybrid_search("shuttle", emb(0), "m1", limit=5)) <= 5
+
+
+async def test_hybrid_search_empty_base_returns_empty(db):
+    assert await db.hybrid_search("anything", emb(0), "m1") == []
+    assert await db.hybrid_search("anything", None, "m1") == []
+
+
+async def test_rag_evals_insert_and_cleanup(db):
+    row = {
+        "chunk_ids": [1, 2],
+        "context_relevance": 0.9,
+        "groundedness": 0.8,
+        "answer_relevance": 0.7,
+        "top_relevance": 0.95,
+        "retried": False,
+        "status": "ok",
+        "answer_model": "a",
+        "judge_model": "j",
+        "latency_ms": 120,
+    }
+    await db.add_rag_eval(row)
+    await db.add_rag_eval(row | {"status": "skipped", "context_relevance": None})
+    await db.conn.execute(
+        "UPDATE rag_evals SET created = now() - interval '31 days'"
+        " WHERE id = (SELECT min(id) FROM rag_evals)"
+    )
+    await db.delete_old_rag_evals(datetime.now(UTC) - timedelta(days=30))
+    cur = await db.conn.execute("SELECT status, chunk_ids FROM rag_evals")
+    assert await cur.fetchall() == [{"status": "skipped", "chunk_ids": [1, 2]}]
+    with pytest.raises(psycopg.errors.CheckViolation):
+        await db.add_rag_eval(row | {"status": "bogus"})

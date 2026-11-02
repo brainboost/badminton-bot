@@ -20,7 +20,7 @@ Deploying does **not** move the bot: Telegram keeps sending updates wherever the
    `npx aws-cdk@2 bootstrap aws://<account>/eu-central-1`.
 3. **Neon:** create project `badminton-bot` in AWS eu-central-1. Apply the schema with the **direct**
    (non-pooled) URL: `uv run scripts/db_init.py "<direct url>"`. It runs every `migrations/*.sql`
-   in name order; all are idempotent, so re-run it after pulling a new migration, before
+   in name order (`003` adds the RAG tables); all are idempotent, so re-run it after pulling a new migration, before
    deploying. Optionally create a branch `test` for `TEST_DATABASE_URL`.
 4. **Secrets** (pooled URL for the Lambda). `config.load()` requires the first three;
    `openrouter_api_key` is optional (without it, chat uses only freellmpool's keyless providers):
@@ -30,12 +30,68 @@ Deploying does **not** move the bot: Telegram keeps sending updates wherever the
    aws ssm put-parameter --region eu-central-1 --type SecureString --name /badminton-bot/webhook_secret --value "$(python -c 'import secrets;print(secrets.token_urlsafe(32))')"
    aws ssm put-parameter --region eu-central-1 --type SecureString --name /badminton-bot/openrouter_api_key --value "<key from openrouter.ai>"
    ```
+   RAG parameters (optional; without the Cloudflare pair, knowledge search and the eval judge are
+   off, and `scripts/ingest.py` refuses to run):
+   ```sh
+   aws ssm put-parameter --region eu-central-1 --type SecureString --name /badminton-bot/cloudflare_account_id --value "<account id>"
+   aws ssm put-parameter --region eu-central-1 --type SecureString --name /badminton-bot/cloudflare_api_token --value "<Workers AI token>"
+   aws ssm put-parameter --region eu-central-1 --type String --name /badminton-bot/rag_eval --value log
+   ```
+   `rag_eval` is `off`, `log` (default: judge every RAG answer, store scores in `rag_evals`) or
+   `feedback` (also rewrite/flag low-confidence answers). Changes apply on the next Lambda cold
+   start or a redeploy. Keep `log` until the judge check is done.
+
+   Debugging: `--name /badminton-bot/rag_debug --value on` (String) appends a tagline to every
+   answer: triad scores, top relevance, model, latency and the sources used (chunk id, reranker
+   score, document › section). In `log` mode it judges before replying, so answers get slower.
+   Everyone sees it — set back to `off` when done (same cold-start rule; local: `RAG_DEBUG=on`).
+
+   Admins: `--name /badminton-bot/admin_ids --value "<telegram user id>[,<id>...]"` (String)
+   enables `/rag list` (ingested documents: title, chunks, kind, language, date) for those users;
+   everyone else gets no reply. Local: `ADMIN_IDS=...`.
 
 
 ## Deploy
 `uv run scripts/build_lambda.py && npx aws-cdk@2 deploy`.
 Confirm the SNS subscription email once. Alarms: 3+ failed refreshes in an hour; any worker or
 webhook error. Note the `WebhookUrl` output.
+
+## Knowledge base (RAG)
+The stack has an S3 bucket for the source files of ingested documents (output `KnowledgeBucket`,
+retained on stack deletion, private). Ingest from your machine, not a Lambda:
+```sh
+uv run scripts/ingest.py FILE... --profile bboost
+```
+It extracts, chunks, contextualizes and embeds each file, stores chunks in Neon, uploads the
+original to `originals/<sha256>/<name>`, then runs `VACUUM ANALYZE chunks` to refresh BM25
+statistics. Re-ingesting identical bytes reports `duplicate` (to re-process with new chunking,
+delete the `documents` row first). Exit code 1 if any file failed.
+
+Classify / outline / contexts use DeepSeek (`deepseek-v4-pro`, thinking off; a few cents per
+document) when `/badminton-bot/deepseek_api_key` (SecureString) exists; the script reads it
+directly, so the Lambda never sees it. `--llm deepseek-flash` or `--llm gemma` (Workers AI, free)
+for comparison. Documents then go to DeepSeek's API (China) — fine for public rules, decide per
+document for anything private. Embeddings always come from Workers AI.
+- Replacing a document leaves its old original in S3.
+- PDF figures are dropped (text and tables only).
+- Cloudflare's free allowance (10k neurons/day) is shared with the bot's live judge: run big
+  ingests at night.
+- `uv run pytest -m integration` RAG tests need a database with the `lakebase_text` extension
+  (a Neon branch; local pgserver lacks it).
+
+### Retrieval quality
+`uv run scripts/rag_recall.py --profile bboost` runs the questions in `evals/questions.json`
+(`document` = `documents.name`, `section` = expected section path prefix) through `search` and prints
+recall@5 and MRR. No LLM calls. Run it after every ingest or model change.
+Baseline (2026-11-02, BWF Laws 4.1 v5.0 + Vocabulary 4.1.5 v7.0, 42 questions incl. 2 PL + 2 RU, section packing + rerank blend): contexts by deepseek-v4-pro recall@5 0.95 · MRR 0.93; deepseek-flash 0.93 · 0.92; gemma 0.95 · 0.87 (chunk-per-clause + rerank-only was 0.90 · 0.70).
++ Alternative Laws 4.1.4 v2.0, 45 questions, lead-in lines + edition in titles: recall@5 0.96 ·
+MRR 0.86. MRR fell because Laws questions (29-all, intervals, change of ends) now also match the
+Alternative Laws, which sometimes rank first; both reach the model, which must show both.
+
+Before setting `rag_eval=feedback`, hand-label ~30 answers (EN/PL/RU, some deliberately
+ungrounded) taken from local runs or chat transcripts, score the same answers with a local Clef
+judge run (`evals.judge`), compare per language, and set the thresholds from that. `log` mode
+stores scores only, never question or answer text, so it can't supply the answers.
 
 ## Point the bot at the webhook
 `uv run scripts/set_webhook.py <WebhookUrl> --profile <profile>` sets the webhook for the bot whose token is in SSM

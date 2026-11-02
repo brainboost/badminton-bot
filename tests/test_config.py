@@ -31,3 +31,42 @@ def test_load_reads_optional_openrouter_key(monkeypatch):
         cfg = config.load()
     config.load.cache_clear()
     assert cfg.openrouter_api_key == "openrouter_api_key"
+
+
+def _load_with(monkeypatch, extra: dict[str, str]) -> config.Config:
+    monkeypatch.setenv("SSM_PREFIX", "/badminton-bot")
+    with mock_aws():
+        ssm = boto3.client("ssm")
+        for name, value in {
+            "bot_token": "t",
+            "webhook_secret": "w",
+            "database_url": "d",
+            **extra,
+        }.items():
+            ssm.put_parameter(Name=f"/badminton-bot/{name}", Value=value, Type="SecureString")
+        config.load.cache_clear()
+        cfg = config.load()
+    config.load.cache_clear()
+    return cfg
+
+
+def test_load_reads_cloudflare_and_rag_eval(monkeypatch):
+    cfg = _load_with(
+        monkeypatch,
+        {"cloudflare_account_id": "acc", "cloudflare_api_token": "tok", "rag_eval": "feedback"},
+    )
+    assert (cfg.cloudflare_account_id, cfg.cloudflare_api_token, cfg.rag_eval) == (
+        "acc",
+        "tok",
+        "feedback",
+    )
+
+
+def test_rag_eval_defaults_to_log(monkeypatch):
+    assert _load_with(monkeypatch, {}).rag_eval == "log"
+    assert _load_with(monkeypatch, {"rag_eval": "bogus"}).rag_eval == "log"
+
+
+def test_admin_ids_parsed(monkeypatch):
+    assert _load_with(monkeypatch, {}).admin_ids == frozenset()
+    assert _load_with(monkeypatch, {"admin_ids": "123, 456,x"}).admin_ids == {123, 456}

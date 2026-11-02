@@ -1,10 +1,13 @@
+import asyncio
 from types import SimpleNamespace as NS
 
 import pytest
 from aiogram.exceptions import TelegramBadRequest
 from pydantic_ai.exceptions import FallbackExceptionGroup
 
-from badminton_bot import bot
+from badminton_bot import bot, llm
+from badminton_bot.rag import evals
+from badminton_bot.rag.retrieve import Hit
 
 ME = NS(id=42, username="blonia_bot")
 
@@ -50,7 +53,7 @@ class FakeChatMessage:
 
 class FakeDb:
     def __init__(self):
-        self.added, self.upserted, self.closed = [], [], False
+        self.added, self.upserted, self.closed, self.evals = [], [], False, []
 
     async def upsert_user(self, **row):
         self.upserted.append(row)
@@ -64,6 +67,9 @@ class FakeDb:
 
     async def add_activity(self, user_id, chat_id, kind, content, reply=None):
         self.added.append((user_id, chat_id, kind, content, reply))
+
+    async def add_rag_eval(self, row):
+        self.evals.append(row)
 
     async def close(self):
         self.closed = True
@@ -87,10 +93,11 @@ def llm_says(monkeypatch):
     monkeypatch.setattr(bot, "ChatActionSender", NS(typing=NoTyping))
 
     def install(reply):
-        async def answer(text, model, deps, now):
+        async def answer(text, model, deps, now, **kwargs):
+            install.deps = deps
             if isinstance(reply, BaseException):
                 raise reply
-            return reply
+            return reply if isinstance(reply, llm.Answer) else llm.Answer(text=reply)
 
         monkeypatch.setattr(bot.llm, "answer", answer)
 
@@ -102,6 +109,89 @@ async def test_chat_reply_markdown_becomes_html(llm_says):
     msg = FakeChatMessage("free LLMs?")
     await bot.chat(msg, llm_model=None, db=FakeDb(), user=USER)
     assert msg.replies == [("<b>Groq</b> is fast &amp; free", {})]
+
+
+HIT = Hit(11, 1, "d", "Laws", "9", 1, "Serve below the waist.", 0.9)
+
+
+async def test_chat_appends_low_confidence_footer(llm_says):
+    llm_says(llm.Answer(text="Maybe 1.15 m.", low_confidence=True))
+    db, msg = FakeDb(), FakeChatMessage("service height?")
+    await bot.chat(msg, llm_model=None, db=db, user=USER)
+    footer = "⚠️ Low confidence: the club's documents only partly support this answer."
+    assert msg.replies[0][0] == "Maybe 1.15 m.\n\n" + footer
+    assert db.added[0][4] == "Maybe 1.15 m."  # history keeps the answer without the footer
+
+
+async def test_chat_records_eval_after_reply_in_log_mode(llm_says, monkeypatch):
+    llm_says(llm.Answer(text="ans", hits=[HIT], topic="rules", model_name="m1"))
+    db, msg = FakeDb(), FakeChatMessage("service height?")
+
+    async def judge(workers, question, hits, topic, answer):
+        assert msg.replies  # the user already has the reply
+        assert (question, [h.chunk_id for h in hits], topic, answer) == (
+            "service height?",
+            [11],
+            "rules",
+            "ans",
+        )
+        return evals.Scores(0.7, 0.8, 0.9, "ok", top_relevance=0.9)
+
+    monkeypatch.setattr(bot.evals, "judge", judge)
+    workers = object()
+    await bot.chat(msg, llm_model=None, db=db, user=USER, workers=workers, rag_eval="log")
+    assert llm_says.deps.workers is workers  # the search tool is offered only with workers
+    (row,) = db.evals
+    assert row["chunk_ids"] == [11] and row["answer_model"] == "m1" and row["status"] == "ok"
+    assert row["retried"] is False and row["latency_ms"] >= 0
+
+
+async def test_chat_records_nothing_when_off_or_no_hits(llm_says):
+    llm_says(llm.Answer(text="ans", hits=[HIT], topic="rules"))
+    db = FakeDb()
+    await bot.chat(FakeChatMessage("q"), llm_model=None, db=db, user=USER, rag_eval="off")
+    llm_says("plain")
+    await bot.chat(FakeChatMessage("q"), llm_model=None, db=db, user=USER, rag_eval="log")
+    assert db.evals == []
+
+
+async def test_chat_eval_failure_does_not_break_reply(llm_says, monkeypatch):
+    llm_says(llm.Answer(text="ans", hits=[HIT], topic="rules"))
+
+    async def judge(*args):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(bot.evals, "judge", judge)
+    db, msg = FakeDb(), FakeChatMessage("q")
+    await bot.chat(msg, llm_model=None, db=db, user=USER, workers=object(), rag_eval="log")
+    assert msg.replies == [("ans", {})] and db.evals == []
+
+
+async def test_chat_debug_tagline_judges_once_before_replying(llm_says, monkeypatch):
+    llm_says(llm.Answer(text="ans", hits=[HIT], topic="rules", model_name="m1"))
+    db, msg = FakeDb(), FakeChatMessage("q")
+    judged = []
+
+    async def judge(*args):
+        assert not msg.replies  # debug: scores are needed for the reply itself
+        judged.append(args)
+        return evals.Scores(None, 0.33, 0.59, "low", top_relevance=0.9)
+
+    monkeypatch.setattr(bot.evals, "judge", judge)
+    await bot.chat(
+        msg, llm_model=None, db=db, user=USER, workers=object(), rag_eval="log", rag_debug=True
+    )
+    shown = msg.replies[0][0]
+    assert shown.startswith("ans\n\n🔎 RAG low · grounded 0.33") and "📄 #11 0.90 Laws › 9" in shown
+    assert db.added[0][4] == "ans"  # history keeps the answer without the tagline
+    assert len(judged) == 1 and db.evals[0]["status"] == "low"  # recorded with the same scores
+
+
+async def test_chat_debug_tagline_without_search(llm_says):
+    llm_says(llm.Answer(text="hi", model_name="m1"))
+    msg = FakeChatMessage("hello")
+    await bot.chat(msg, llm_model=None, db=FakeDb(), user=USER, rag_debug=True)
+    assert "🔎 RAG: no search · m1" in msg.replies[0][0]
 
 
 async def test_chat_reply_falls_back_to_raw_text(llm_says):
@@ -388,3 +478,73 @@ async def test_later_no_erases_what_was_stored():
     cb = Callback("consent:no")
     await bot.consent(cb, db=db, user=db.user)
     assert db.forgotten == [5]
+
+
+async def test_consent_prompt_comes_before_log_mode_judging(llm_says, monkeypatch):
+    llm_says(llm.Answer(text="ans", hits=[HIT], topic="rules"))
+    db, msg = ProfileDb(), Msg("service height?")
+
+    async def judge(*args):
+        assert buttons(msg.answers[-1]) == ["consent:yes", "consent:no"]
+        return evals.Scores(0.7, 0.8, 0.9, "ok")
+
+    monkeypatch.setattr(bot.evals, "judge", judge)
+    await bot.chat(msg, llm_model=None, db=db, user=db.user, workers=object(), rag_eval="log")
+    assert len(db.evals) == 1
+
+
+async def test_latency_covers_answer_and_judge_not_telegram(llm_says, monkeypatch):
+    llm_says(llm.Answer(text="ans", hits=[HIT], topic="rules"))
+
+    class SlowReply(FakeChatMessage):
+        async def reply(self, text, **kwargs):
+            await asyncio.sleep(0.3)
+
+    async def judge(*args):
+        return evals.Scores(0.7, 0.8, 0.9, "ok")
+
+    monkeypatch.setattr(bot.evals, "judge", judge)
+    db = FakeDb()
+    await bot.chat(
+        SlowReply("q"), llm_model=None, db=db, user=USER, workers=object(), rag_eval="log"
+    )
+    assert db.evals[0]["latency_ms"] < 200
+
+
+# --- /rag (admins) -------------------------------------------------------------------------
+
+
+class DocsDb(FakeDb):
+    def __init__(self, docs):
+        super().__init__()
+        self.docs = docs
+
+    async def documents(self):
+        return self.docs
+
+
+DOC = {
+    "name": "Laws <v5>.pdf",
+    "title": "Laws & co",
+    "kind": "structured",
+    "language": "en",
+    "chunks": 26,
+    "created": __import__("datetime").datetime(2026, 11, 2, 12, 0),
+}
+
+
+async def test_rag_list_for_admin_escapes_html():
+    msg = Msg("/rag list")
+    await bot.rag_command(msg, NS(args="list"), DocsDb([DOC]), admin_ids=frozenset({5}))
+    ((text, _),) = msg.answers
+    assert "<b>Laws &amp; co</b> · 26 chunks · structured · en · 2026-11-02" in text
+    assert "<code>Laws &lt;v5&gt;.pdf</code>" in text
+
+
+async def test_rag_silent_for_non_admin_usage_for_unknown_sub():
+    msg = Msg("/rag list")
+    await bot.rag_command(msg, NS(args="list"), DocsDb([DOC]), admin_ids=frozenset({7}))
+    assert msg.answers == []
+    await bot.rag_command(msg, NS(args=None), DocsDb([]), admin_ids=frozenset({5}))
+    await bot.rag_command(msg, NS(args="list"), DocsDb([]), admin_ids=frozenset({5}))
+    assert [a[0] for a in msg.answers] == [bot.RAG_USAGE, "No documents ingested."]

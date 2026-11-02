@@ -47,6 +47,74 @@ ORDER BY date DESC, time_start DESC
 LIMIT 1
 """
 
+BM25_INDEX = "chunks_bm25"  # spelled the same in migrations/003_rag.sql
+
+_INSERT_DOCUMENT = """
+INSERT INTO documents (name, sha256, s3_key, kind, title, language, topics, chunks)
+VALUES (%(name)s, %(sha256)s, %(s3_key)s, %(kind)s, %(title)s, %(language)s, %(topics)s,
+        %(chunks)s)
+RETURNING id
+"""
+
+_INSERT_CHUNK = """
+INSERT INTO chunks (document_id, ord, text, context, section, page, tsv, embedding, embed_model)
+SELECT %(document_id)s, %(ord)s, %(text)s, %(context)s, %(section)s, %(page)s,
+       to_tsvector('english', %(title)s || ' ' || coalesce(%(section)s, '') || ' '
+                              || coalesce(%(context)s, '') || ' ' || %(text)s),
+       %(embedding)s::vector, %(embed_model)s
+"""
+
+# Reciprocal rank fusion (k = 60) of a vector list and a BM25 list, CANDIDATES deep each.
+# lakebase_bm25 scores are negative (lower = better); 0 means no word matched.
+_HYBRID_SEARCH = f"""
+WITH vector_ranked AS (
+    SELECT id, row_number() OVER (ORDER BY dist) AS rank
+    FROM (
+        SELECT id, embedding <=> %(emb)s::vector AS dist
+        FROM chunks
+        WHERE embed_model = %(model)s AND %(emb)s::vector IS NOT NULL
+        ORDER BY dist
+        LIMIT %(limit)s
+    ) nearest
+), keyword_ranked AS (
+    SELECT id, row_number() OVER (ORDER BY score) AS rank
+    FROM (
+        SELECT id, tsv <@> to_bm25query(to_tsvector('english', %(q)s), '{BM25_INDEX}') AS score
+        FROM chunks
+        ORDER BY score
+        LIMIT %(limit)s
+    ) best
+    WHERE score < 0
+)
+SELECT c.id, c.document_id, d.name, c.text, c.context, c.section, c.page, d.title,
+       (coalesce(1.0 / (60 + v.rank), 0) + coalesce(1.0 / (60 + k.rank), 0))::float AS rrf
+FROM chunks c
+JOIN documents d ON d.id = c.document_id
+LEFT JOIN vector_ranked v ON v.id = c.id
+LEFT JOIN keyword_ranked k ON k.id = c.id
+WHERE v.id IS NOT NULL OR k.id IS NOT NULL
+ORDER BY rrf DESC, c.id
+LIMIT %(limit)s
+"""
+
+_RAG_EVAL_COLUMNS = (
+    "chunk_ids",
+    "context_relevance",
+    "groundedness",
+    "answer_relevance",
+    "top_relevance",
+    "retried",
+    "status",
+    "answer_model",
+    "judge_model",
+    "latency_ms",
+)
+
+
+def _vector(values: list[float] | None) -> str | None:
+    """pgvector text literal; avoids the pgvector Python package."""
+    return None if values is None else "[" + ",".join(map(str, values)) + "]"
+
 
 class Db:
     def __init__(self, conn: AsyncConnection):
@@ -158,3 +226,56 @@ class Db:
 
     async def delete_old_activity(self, before: datetime) -> None:
         await self.conn.execute("DELETE FROM user_activity WHERE created < %s", (before,))
+
+    async def documents(self) -> list[dict]:
+        cur = await self.conn.execute(
+            "SELECT name, title, kind, language, chunks, created FROM documents ORDER BY created"
+        )
+        return await cur.fetchall()
+
+    async def document_exists(self, sha256: str) -> bool:
+        cur = await self.conn.execute("SELECT 1 FROM documents WHERE sha256 = %s", (sha256,))
+        return await cur.fetchone() is not None
+
+    async def replace_document(self, doc: dict, chunks: list[dict]) -> int:
+        """Swap in a document (and its chunks) by name, in one transaction."""
+        async with self.conn.transaction():
+            await self.conn.execute("DELETE FROM documents WHERE name = %s", (doc["name"],))
+            cur = await self.conn.execute(_INSERT_DOCUMENT, {**doc, "chunks": len(chunks)})
+            doc_id = (await cur.fetchone())["id"]
+            async with self.conn.cursor() as cur:
+                await cur.executemany(
+                    _INSERT_CHUNK,
+                    [
+                        {
+                            **c,
+                            "document_id": doc_id,
+                            "title": doc["title"],
+                            "embedding": _vector(c["embedding"]),
+                        }
+                        for c in chunks
+                    ],
+                )
+        return doc_id
+
+    async def hybrid_search(
+        self, query: str, embedding: list[float] | None, embed_model: str, limit: int = 20
+    ) -> list[dict]:
+        """RRF of vector and BM25 rankings, best first. `limit` is the depth of each list."""
+        cur = await self.conn.execute(
+            _HYBRID_SEARCH,
+            {"q": query, "emb": _vector(embedding), "model": embed_model, "limit": limit},
+        )
+        return await cur.fetchall()
+
+    async def vacuum_chunks(self) -> None:
+        # lakebase_bm25 refreshes corpus statistics only on VACUUM.
+        await self.conn.execute("VACUUM ANALYZE chunks")
+
+    async def add_rag_eval(self, row: dict) -> None:
+        cols = ", ".join(_RAG_EVAL_COLUMNS)
+        marks = ", ".join(f"%({c})s" for c in _RAG_EVAL_COLUMNS)
+        await self.conn.execute(f"INSERT INTO rag_evals ({cols}) VALUES ({marks})", row)
+
+    async def delete_old_rag_evals(self, before: datetime) -> None:
+        await self.conn.execute("DELETE FROM rag_evals WHERE created < %s", (before,))
