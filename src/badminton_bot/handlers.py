@@ -2,8 +2,10 @@
 
 import asyncio
 import hmac
+import json
 import logging
 import os
+import urllib.request
 from datetime import UTC, datetime
 
 import boto3
@@ -27,7 +29,51 @@ def webhook(event, context):
         InvocationType="Event",
         Payload=event["body"].encode(),
     )
+    acknowledge(config.load().bot_token, json.loads(event["body"]))
     return {"statusCode": 200}
+
+
+ACK_EMOJI = "👀"
+
+
+def _will_answer(msg: dict, bot_id: int) -> bool:
+    """Text the worker will answer: private non-command text, or a reply to the bot.
+    ponytail: group @mentions get no ack (the username needs a getMe call)."""
+    text = msg.get("text") or ""
+    if not text or text.startswith("/"):
+        return False
+    reply_to = ((msg.get("reply_to_message") or {}).get("from") or {}).get("id")
+    return msg.get("chat", {}).get("type") == "private" or reply_to == bot_id
+
+
+def acknowledge(token: str, update: dict) -> None:
+    """React 👀 and show "typing" at once: the worker's cold start takes ~7 s before its own
+    typing begins. Best effort: a failure must not cost Telegram its 200 (it would resend)."""
+    msg = update.get("message") or {}
+    if not _will_answer(msg, int(token.split(":")[0])):
+        return
+    chat = msg["chat"]["id"]
+    calls = [
+        (
+            "setMessageReaction",
+            {
+                "chat_id": chat,
+                "message_id": msg["message_id"],
+                "reaction": [{"type": "emoji", "emoji": ACK_EMOJI}],
+            },
+        ),
+        ("sendChatAction", {"chat_id": chat, "action": "typing"}),
+    ]
+    for method, body in calls:
+        req = urllib.request.Request(
+            f"https://api.telegram.org/bot{token}/{method}",
+            data=json.dumps(body).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            urllib.request.urlopen(req, timeout=2).close()
+        except Exception:
+            log.warning("telegram %s failed", method, exc_info=True)
 
 
 def worker(event, context):
