@@ -53,6 +53,7 @@ async def _work(update: dict) -> None:
             llm_model=llm.model(cfg.openrouter_api_key),
             workers=cloudflare.workers(cfg),
             rag_eval=cfg.rag_eval,
+            rag_debug=cfg.rag_debug,
         )
     finally:
         await telegram.session.close()

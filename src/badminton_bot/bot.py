@@ -240,6 +240,7 @@ async def chat(
     user: dict,
     workers: cloudflare.Workers | None = None,
     rag_eval: str = "off",
+    rag_debug: bool = False,
 ) -> None:
     if not (text := await question(message)):
         return
@@ -263,9 +264,25 @@ async def chat(
         await message.answer(t("llm_unavailable", lang_of(message.from_user)))
         return
     reply = result.text
+    scores, judge_s = result.scores, 0.0
+    if rag_debug and result.hits and scores is None:  # the tagline needs scores before replying
+        judged = time.monotonic()
+        try:
+            scores = await evals.judge(workers, text, result.hits, result.topic, reply)
+        except Exception:
+            log.exception("judging for the debug tagline failed")
+        judge_s = time.monotonic() - judged
     shown = reply
     if result.low_confidence:
         shown += "\n\n" + t("rag_low_confidence", lang_of(message.from_user))
+    if rag_debug:
+        shown += "\n\n" + evals.tagline(
+            scores,
+            result.hits,
+            retried=result.retried,
+            model=result.model_name,
+            seconds=answer_s + judge_s,
+        )
     # Models write Markdown whatever we ask; convert it to Telegram HTML (escapes "<" and "&").
     # ponytail: no splitting past Telegram's 4096 chars; max_tokens keeps replies under it
     try:
@@ -285,7 +302,6 @@ async def chat(
         await ask_consent(message, lang_of(message.from_user))
     if result.hits and rag_eval != "off":
         try:
-            scores, judge_s = result.scores, 0.0
             if scores is None:
                 judged = time.monotonic()
                 scores = await evals.judge(workers, text, result.hits, result.topic, reply)
@@ -322,12 +338,14 @@ def bot(token: str) -> Bot:
 async def main() -> None:
     account, token = os.environ.get("CLOUDFLARE_ACCOUNT_ID"), os.environ.get("CLOUDFLARE_API_TOKEN")
     rag_eval = os.environ.get("RAG_EVAL", "log")
+    rag_debug = os.environ.get("RAG_DEBUG", "off") == "on"
     await dp.start_polling(
         bot(os.environ["BOT_TOKEN"]),
         database_url=os.environ["DATABASE_URL"],
         llm_model=llm.model(os.environ.get("OPENROUTER_API_KEY", "")),
         workers=cloudflare.Workers(account, token) if account and token else None,
         rag_eval=rag_eval if rag_eval in ("off", "log", "feedback") else "log",
+        rag_debug=rag_debug,
     )
 
 

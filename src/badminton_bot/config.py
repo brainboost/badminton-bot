@@ -6,7 +6,13 @@ import boto3
 
 _SECRETS = ("bot_token", "webhook_secret", "database_url")
 # Without it, chat skips OpenRouter and uses freellmpool's keyless providers only.
-_OPTIONAL = ("openrouter_api_key", "cloudflare_account_id", "cloudflare_api_token", "rag_eval")
+_OPTIONAL = (
+    "openrouter_api_key",
+    "cloudflare_account_id",
+    "cloudflare_api_token",
+    "rag_eval",
+    "rag_debug",
+)
 
 _RAG_EVAL = ("off", "log", "feedback")
 
@@ -21,6 +27,7 @@ class Config:
     cloudflare_account_id: str = ""
     cloudflare_api_token: str = ""
     rag_eval: str = "log"
+    rag_debug: bool = False  # "on": scores + sources tagline under answers (debugging only)
 
 
 @cache
@@ -39,4 +46,5 @@ def load() -> Config:
         cloudflare_account_id=values.get("cloudflare_account_id", ""),
         cloudflare_api_token=values.get("cloudflare_api_token", ""),
         rag_eval=rag_eval if (rag_eval := values.get("rag_eval", "log")) in _RAG_EVAL else "log",
+        rag_debug=values.get("rag_debug", "off") == "on",
     )

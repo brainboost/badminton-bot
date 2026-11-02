@@ -167,6 +167,33 @@ async def test_chat_eval_failure_does_not_break_reply(llm_says, monkeypatch):
     assert msg.replies == [("ans", {})] and db.evals == []
 
 
+async def test_chat_debug_tagline_judges_once_before_replying(llm_says, monkeypatch):
+    llm_says(llm.Answer(text="ans", hits=[HIT], topic="rules", model_name="m1"))
+    db, msg = FakeDb(), FakeChatMessage("q")
+    judged = []
+
+    async def judge(*args):
+        assert not msg.replies  # debug: scores are needed for the reply itself
+        judged.append(args)
+        return evals.Scores(None, 0.33, 0.59, "low", top_relevance=0.9)
+
+    monkeypatch.setattr(bot.evals, "judge", judge)
+    await bot.chat(
+        msg, llm_model=None, db=db, user=USER, workers=object(), rag_eval="log", rag_debug=True
+    )
+    shown = msg.replies[0][0]
+    assert shown.startswith("ans\n\n🔎 RAG low · grounded 0.33") and "📄 #11 0.90 Laws › 9" in shown
+    assert db.added[0][4] == "ans"  # history keeps the answer without the tagline
+    assert len(judged) == 1 and db.evals[0]["status"] == "low"  # recorded with the same scores
+
+
+async def test_chat_debug_tagline_without_search(llm_says):
+    llm_says(llm.Answer(text="hi", model_name="m1"))
+    msg = FakeChatMessage("hello")
+    await bot.chat(msg, llm_model=None, db=FakeDb(), user=USER, rag_debug=True)
+    assert "🔎 RAG: no search · m1" in msg.replies[0][0]
+
+
 async def test_chat_reply_falls_back_to_raw_text(llm_says):
     llm_says("**Groq**")
     msg = FakeChatMessage("free LLMs?", reject_html=True)

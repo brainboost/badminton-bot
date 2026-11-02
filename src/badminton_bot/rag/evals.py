@@ -134,3 +134,30 @@ async def record(
             "latency_ms": latency_ms,
         }
     )
+
+
+def _num(x: float | None) -> str:
+    return "–" if x is None else f"{x:.2f}"
+
+
+def tagline(s: Scores | None, hits: list[Hit], *, retried: bool, model: str, seconds: float) -> str:
+    """Debug footer (SSM rag_debug=on): the triad and the sources behind this answer."""
+    tail = f"{'retried · ' if retried else ''}{model} · {seconds:.1f}s"
+    if not hits:
+        return f"🔎 RAG: no search · {tail}"
+    if s is None:
+        head = "🔎 RAG not judged"
+    else:
+        head = (
+            f"🔎 RAG {s.status} · grounded {_num(s.groundedness)}"
+            f" · relevant {_num(s.answer_relevance)} · context {_num(s.context_relevance)}"
+            f" · top {_num(s.top_relevance)}" + (" · unsupported claims" if s.unsupported else "")
+        )
+    unused = set(s.unused) if s else set()
+    sources = [
+        f"📄 #{h.chunk_id} {_num(h.relevance)} {h.title}"
+        + (f" › {h.section[:60]}" if h.section else "")
+        + (" (unused)" if i in unused else "")
+        for i, h in enumerate(hits, 1)
+    ]
+    return "\n".join([f"{head} · {tail}", *sources])

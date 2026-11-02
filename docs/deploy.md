@@ -41,6 +41,11 @@ Deploying does **not** move the bot: Telegram keeps sending updates wherever the
    `feedback` (also rewrite/flag low-confidence answers). Changes apply on the next Lambda cold
    start or a redeploy. Keep `log` until the judge check is done.
 
+   Debugging: `--name /badminton-bot/rag_debug --value on` (String) appends a tagline to every
+   answer: triad scores, top relevance, model, latency and the sources used (chunk id, reranker
+   score, document › section). In `log` mode it judges before replying, so answers get slower.
+   Everyone sees it — set back to `off` when done (same cold-start rule; local: `RAG_DEBUG=on`).
+
 
 ## Deploy
 `uv run scripts/build_lambda.py && npx aws-cdk@2 deploy`.

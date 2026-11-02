@@ -114,3 +114,23 @@ async def test_record_writes_no_text():
         "latency_ms",
     }
     assert db.rows[0]["chunk_ids"] == [1, 2] and db.rows[0]["top_relevance"] == 0.95
+
+
+def test_tagline_shows_scores_and_sources():
+    hits = [
+        Hit(7, 1, "d", "Vocabulary", "5. Explanations", 6, "t", 0.42),
+        Hit(9, 1, "d", "Laws", None, None, "t", None),
+    ]
+    s = evals.Scores(None, 0.33, 0.59, "low", top_relevance=0.42, unused=[2], unsupported=True)
+    assert evals.tagline(s, hits, retried=True, model="m1", seconds=19.58) == (
+        "🔎 RAG low · grounded 0.33 · relevant 0.59 · context – · top 0.42 · unsupported claims"
+        " · retried · m1 · 19.6s\n"
+        "📄 #7 0.42 Vocabulary › 5. Explanations\n"
+        "📄 #9 – Laws (unused)"
+    )
+    assert evals.tagline(None, [], retried=False, model="m1", seconds=1) == (
+        "🔎 RAG: no search · m1 · 1.0s"
+    )
+    assert evals.tagline(None, hits[:1], retried=False, model="m1", seconds=1).startswith(
+        "🔎 RAG not judged · m1"
+    )
