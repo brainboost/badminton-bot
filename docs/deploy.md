@@ -46,6 +46,10 @@ Deploying does **not** move the bot: Telegram keeps sending updates wherever the
    score, document › section). In `log` mode it judges before replying, so answers get slower.
    Everyone sees it — set back to `off` when done (same cold-start rule; local: `RAG_DEBUG=on`).
 
+   Admins: `--name /badminton-bot/admin_ids --value "<telegram user id>[,<id>...]"` (String)
+   enables `/rag list` (ingested documents: title, chunks, kind, language, date) for those users;
+   everyone else gets no reply. Local: `ADMIN_IDS=...`.
+
 
 ## Deploy
 `uv run scripts/build_lambda.py && npx aws-cdk@2 deploy`.
@@ -80,6 +84,9 @@ document for anything private. Embeddings always come from Workers AI.
 (`document` = `documents.name`, `section` = expected section path prefix) through `search` and prints
 recall@5 and MRR. No LLM calls. Run it after every ingest or model change.
 Baseline (2026-11-02, BWF Laws 4.1 v5.0 + Vocabulary 4.1.5 v7.0, 42 questions incl. 2 PL + 2 RU, section packing + rerank blend): contexts by deepseek-v4-pro recall@5 0.95 · MRR 0.93; deepseek-flash 0.93 · 0.92; gemma 0.95 · 0.87 (chunk-per-clause + rerank-only was 0.90 · 0.70).
++ Alternative Laws 4.1.4 v2.0, 45 questions, lead-in lines + edition in titles: recall@5 0.96 ·
+MRR 0.86. MRR fell because Laws questions (29-all, intervals, change of ends) now also match the
+Alternative Laws, which sometimes rank first; both reach the model, which must show both.
 
 Before setting `rag_eval=feedback`, hand-label ~30 answers (EN/PL/RU, some deliberately
 ungrounded) taken from local runs or chat transcripts, score the same answers with a local Clef

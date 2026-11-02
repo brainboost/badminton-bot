@@ -509,3 +509,42 @@ async def test_latency_covers_answer_and_judge_not_telegram(llm_says, monkeypatc
         SlowReply("q"), llm_model=None, db=db, user=USER, workers=object(), rag_eval="log"
     )
     assert db.evals[0]["latency_ms"] < 200
+
+
+# --- /rag (admins) -------------------------------------------------------------------------
+
+
+class DocsDb(FakeDb):
+    def __init__(self, docs):
+        super().__init__()
+        self.docs = docs
+
+    async def documents(self):
+        return self.docs
+
+
+DOC = {
+    "name": "Laws <v5>.pdf",
+    "title": "Laws & co",
+    "kind": "structured",
+    "language": "en",
+    "chunks": 26,
+    "created": __import__("datetime").datetime(2026, 11, 2, 12, 0),
+}
+
+
+async def test_rag_list_for_admin_escapes_html():
+    msg = Msg("/rag list")
+    await bot.rag_command(msg, NS(args="list"), DocsDb([DOC]), admin_ids=frozenset({5}))
+    ((text, _),) = msg.answers
+    assert "<b>Laws &amp; co</b> · 26 chunks · structured · en · 2026-11-02" in text
+    assert "<code>Laws &lt;v5&gt;.pdf</code>" in text
+
+
+async def test_rag_silent_for_non_admin_usage_for_unknown_sub():
+    msg = Msg("/rag list")
+    await bot.rag_command(msg, NS(args="list"), DocsDb([DOC]), admin_ids=frozenset({7}))
+    assert msg.answers == []
+    await bot.rag_command(msg, NS(args=None), DocsDb([]), admin_ids=frozenset({5}))
+    await bot.rag_command(msg, NS(args="list"), DocsDb([]), admin_ids=frozenset({5}))
+    assert [a[0] for a in msg.answers] == [bot.RAG_USAGE, "No documents ingested."]

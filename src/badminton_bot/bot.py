@@ -31,7 +31,7 @@ from chatgpt_md_converter import telegram_format
 from pydantic_ai.exceptions import FallbackExceptionGroup
 from pydantic_ai.models import Model
 
-from . import cloudflare, dates, history, llm, show
+from . import cloudflare, config, dates, history, llm, show
 from .db import Db
 from .i18n import LANGS, t
 from .rag import evals
@@ -219,6 +219,33 @@ async def show_command(message: Message, command: CommandObject, db: Db) -> None
     await message.answer(text)
 
 
+RAG_USAGE = "/rag list: ingested documents"
+
+
+def documents_text(docs: list[dict]) -> str:
+    if not docs:
+        return "No documents ingested."
+    lines = [
+        f"📄 <b>{html.escape(d['title'])}</b> · {d['chunks']} chunks · {d['kind']} · "
+        f"{d['language'] or '?'} · {d['created']:%Y-%m-%d}\n<code>{html.escape(d['name'])}</code>"
+        for d in docs
+    ]
+    return "\n\n".join(lines)
+
+
+@router.message(Command("rag"))
+async def rag_command(
+    message: Message, command: CommandObject, db: Db, admin_ids: frozenset[int] = frozenset()
+) -> None:
+    """Admins only (SSM admin_ids); anyone else gets silence, like an unknown command."""
+    if not (message.from_user and message.from_user.id in admin_ids):
+        return
+    if (command.args or "").split()[:1] == ["list"]:
+        await message.answer(documents_text(await db.documents()))
+    else:
+        await message.answer(RAG_USAGE)
+
+
 async def question(message: Message) -> str | None:
     """The text to answer: any private message; in groups only a mention or a reply to the bot."""
     text = message.text or ""
@@ -339,6 +366,7 @@ async def main() -> None:
     account, token = os.environ.get("CLOUDFLARE_ACCOUNT_ID"), os.environ.get("CLOUDFLARE_API_TOKEN")
     rag_eval = os.environ.get("RAG_EVAL", "log")
     rag_debug = os.environ.get("RAG_DEBUG", "off") == "on"
+    admin_ids = config.parse_ids(os.environ.get("ADMIN_IDS", ""))
     await dp.start_polling(
         bot(os.environ["BOT_TOKEN"]),
         database_url=os.environ["DATABASE_URL"],
@@ -346,6 +374,7 @@ async def main() -> None:
         workers=cloudflare.Workers(account, token) if account and token else None,
         rag_eval=rag_eval if rag_eval in ("off", "log", "feedback") else "log",
         rag_debug=rag_debug,
+        admin_ids=admin_ids,
     )
 
 

@@ -174,3 +174,21 @@ def test_lines_docx_headings_and_tables():
         "Body text.",
         "| a | b |",
     ]
+
+
+def test_lead_in_line_starts_the_section_it_introduces():
+    lines = L(
+        "Either:",
+        "1. one game; or",
+        "2. best of five.",
+        "In case of 2 above, apply:",
+        "",
+        "7. SCORING",
+        "7.1 five games",
+    )
+    secs = chunk.sections(lines, [(1, "1. one game", 1), (2, "2. best", 1), (5, "7. SCORING", 1)])
+    assert [(s.path, [x.text for x in s.lines]) for s in secs] == [
+        ("1. one game", ["Either:", "1. one game; or"]),
+        ("2. best", ["2. best of five."]),
+        ("7. SCORING", ["In case of 2 above, apply:", "", "7. SCORING", "7.1 five games"]),
+    ]

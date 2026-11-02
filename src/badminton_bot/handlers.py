@@ -54,6 +54,7 @@ async def _work(update: dict) -> None:
             workers=cloudflare.workers(cfg),
             rag_eval=cfg.rag_eval,
             rag_debug=cfg.rag_debug,
+            admin_ids=cfg.admin_ids,
         )
     finally:
         await telegram.session.close()

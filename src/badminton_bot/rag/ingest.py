@@ -55,7 +55,9 @@ async def _analyse(llm, name: str, lines: list[Line], signals: dict) -> dict:
         '{"kind": "structured" | "plain", "title": str, "language": ISO 639-1 code, '
         '"topics": [up to 5 short strings]}. "structured" means numbered clauses, headings or '
         "tables (rules, regulations); "
-        '"plain" means flowing prose (guides, articles).\n'
+        '"plain" means flowing prose (guides, articles). If the document states an edition, '
+        'in-force date or version, end the title with it, e.g. "Laws of Badminton (in force '
+        '2025-04-26, v5.0)": readers must tell editions apart.\n'
         f"Structure signals: {json.dumps(signals)}\n\n"
         f"Document excerpts (start, middle, end; [...] marks gaps):\n{_sample(_text(lines))}"
     )

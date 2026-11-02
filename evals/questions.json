@@ -40,5 +40,8 @@
   {"question": "Сколько перьев должно быть у волана?", "document": "Section 4.1 - Laws of Badminton - 26 April 2025 V5.0 (2).pdf", "section": "2. SHUTTLE"},
   {"question": "What command can the umpire use to explain a fault for using a mobile phone?", "document": "Section 4.1.5 - Vocabulary - 8 November 2025 V7.0 (1).pdf", "section": "5. Explanations for Warnings and Faults"},
   {"question": "What does the umpire say to start the final game?", "document": "Section 4.1.5 - Vocabulary - 8 November 2025 V7.0 (1).pdf", "section": "2. Start of the Match"},
-  {"question": "How does the umpire announce a service fault for undue delay?", "document": "Section 4.1.5 - Vocabulary - 8 November 2025 V7.0 (1).pdf", "section": "4. Explanations for Service Fault Calls"}
+  {"question": "How does the umpire announce a service fault for undue delay?", "document": "Section 4.1.5 - Vocabulary - 8 November 2025 V7.0 (1).pdf", "section": "4. Explanations for Service Fault Calls"},
+  {"question": "How many points is a game played to in the best of five games format?", "document": "Section 4.1.4 - Alternative Laws of Badminton - 04 January 2027 (V2.0).pdf", "section": "7. SCORING SYSTEM"},
+  {"question": "До скольки ведется счет по новым правилам?", "document": "Section 4.1.4 - Alternative Laws of Badminton - 04 January 2027 (V2.0).pdf", "section": "7. SCORING SYSTEM"},
+  {"question": "When do players change ends in a one game match?", "document": "Section 4.1.4 - Alternative Laws of Badminton - 04 January 2027 (V2.0).pdf", "section": "8. CHANGE OF ENDS"}
 ]

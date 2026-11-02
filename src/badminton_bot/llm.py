@@ -104,9 +104,12 @@ SEARCH_POLICY = (
     " technique, equipment) behind search_knowledge. For questions about rules or regulations"
     " you must call search_knowledge before answering; for technique, equipment and similar"
     " questions call it when it may help. Write the query in English, whatever language the"
-    " user writes in. Rules: if the results are weak or empty, say the club's documents don't"
-    " cover it, and mark anything you add as not from the club's documents. Other topics: if"
-    " nothing relevant is found you may answer from memory, saying it is general knowledge."
+    " user writes in. Results may come from several documents that differ (newer editions,"
+    " alternative laws): don't silently pick one; give each version with its document title"
+    " and date, and say which applies when. Rules: if the results are weak or empty, say the"
+    " club's documents don't cover it, and mark anything you add as not from the club's"
+    " documents. Other topics: if nothing relevant is found you may answer from memory,"
+    " saying it is general knowledge."
 )
 
 

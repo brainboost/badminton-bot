@@ -12,9 +12,15 @@ _OPTIONAL = (
     "cloudflare_api_token",
     "rag_eval",
     "rag_debug",
+    "admin_ids",
 )
 
 _RAG_EVAL = ("off", "log", "feedback")
+
+
+def parse_ids(value: str) -> frozenset[int]:
+    """ "123, 456" -> {123, 456}; junk entries are skipped."""
+    return frozenset(int(x) for x in value.replace(",", " ").split() if x.isdigit())
 
 
 @dataclass(frozen=True)
@@ -28,6 +34,7 @@ class Config:
     cloudflare_api_token: str = ""
     rag_eval: str = "log"
     rag_debug: bool = False  # "on": scores + sources tagline under answers (debugging only)
+    admin_ids: frozenset[int] = frozenset()  # Telegram user ids allowed /rag
 
 
 @cache
@@ -47,4 +54,5 @@ def load() -> Config:
         cloudflare_api_token=values.get("cloudflare_api_token", ""),
         rag_eval=rag_eval if (rag_eval := values.get("rag_eval", "log")) in _RAG_EVAL else "log",
         rag_debug=values.get("rag_debug", "off") == "on",
+        admin_ids=parse_ids(values.get("admin_ids", "")),
     )

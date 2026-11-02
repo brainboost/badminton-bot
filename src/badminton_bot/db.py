@@ -227,6 +227,12 @@ class Db:
     async def delete_old_activity(self, before: datetime) -> None:
         await self.conn.execute("DELETE FROM user_activity WHERE created < %s", (before,))
 
+    async def documents(self) -> list[dict]:
+        cur = await self.conn.execute(
+            "SELECT name, title, kind, language, chunks, created FROM documents ORDER BY created"
+        )
+        return await cur.fetchall()
+
     async def document_exists(self, sha256: str) -> bool:
         cur = await self.conn.execute("SELECT 1 FROM documents WHERE sha256 = %s", (sha256,))
         return await cur.fetchone() is not None

@@ -44,8 +44,23 @@ def heading_boundaries(lines: list[Line]) -> list[tuple[int, str, int]]:
     return out
 
 
+def _with_prev(bounds: list[tuple[int, str, int]]):
+    return zip(bounds, [-1] + [b[0] for b in bounds], strict=False)
+
+
+def _lead_in(lines: list[Line], start: int, prev: int) -> int:
+    """A line ending in ':' just before a heading introduces it ("In case of 2 above, the
+    following variation shall apply:"), so it starts that section, not ends the previous one."""
+    i = start
+    while i - 1 > prev and not lines[i - 1].text.strip():
+        i -= 1
+    return i - 1 if i - 1 > prev and lines[i - 1].text.rstrip().endswith(":") else start
+
+
 def sections(lines: list[Line], boundaries: list[tuple[int, str, int]]) -> list[Section]:
-    bounds = sorted(boundaries)
+    bounds = [
+        (_lead_in(lines, s, prev), t, lv) for (s, t, lv), prev in _with_prev(sorted(boundaries))
+    ]
     if not bounds:
         return [Section("", lines)] if lines else []
     out: list[Section] = []

@@ -65,3 +65,8 @@ def test_load_reads_cloudflare_and_rag_eval(monkeypatch):
 def test_rag_eval_defaults_to_log(monkeypatch):
     assert _load_with(monkeypatch, {}).rag_eval == "log"
     assert _load_with(monkeypatch, {"rag_eval": "bogus"}).rag_eval == "log"
+
+
+def test_admin_ids_parsed(monkeypatch):
+    assert _load_with(monkeypatch, {}).admin_ids == frozenset()
+    assert _load_with(monkeypatch, {"admin_ids": "123, 456,x"}).admin_ids == {123, 456}
