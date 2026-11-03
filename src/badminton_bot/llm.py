@@ -35,7 +35,9 @@ from .rag import evals, retrieve
 log = logging.getLogger(__name__)
 
 TIMEOUT_S = 60
-MAX_TOKENS = 800  # ~3-4k chars: under Telegram's 4096 per message
+# Counts hidden reasoning too: 800 let a thinking model burn it all before any answer.
+# The prompt asks for brief replies, which keeps them under Telegram's 4096 chars.
+MAX_TOKENS = 2500
 # ponytail: free models come and go; refresh from https://openrouter.ai/api/v1/models when one
 # disappears. openrouter/free (the Free Models Router) picks any free model, so it goes last.
 OPENROUTER_MODELS = (
@@ -66,7 +68,9 @@ agent = Agent(
         "If you don't know something, say so instead of guessing."
     ),
     # Per-request timeout, so a hung provider falls through to the next one.
-    model_settings=ModelSettings(request_timeout=TIMEOUT_S, max_tokens=MAX_TOKENS),
+    # thinking=False: answers come from retrieved context, hidden reasoning only costs latency and
+    # max_tokens. Models that can't switch it off get their lowest effort.
+    model_settings=ModelSettings(request_timeout=TIMEOUT_S, max_tokens=MAX_TOKENS, thinking=False),
 )
 
 
