@@ -279,3 +279,33 @@ class Db:
 
     async def delete_old_rag_evals(self, before: datetime) -> None:
         await self.conn.execute("DELETE FROM rag_evals WHERE created < %s", (before,))
+
+    async def weekly_poll_exists(self, poll_id: str, slot: date) -> bool:
+        cur = await self.conn.execute(
+            "SELECT 1 FROM weekly_polls WHERE poll_id = %s AND slot_date = %s", (poll_id, slot)
+        )
+        return await cur.fetchone() is not None
+
+    async def add_weekly_poll(
+        self, poll_id: str, slot: date, chat_id: int, message_id: int
+    ) -> None:
+        await self.conn.execute(
+            "INSERT INTO weekly_polls (poll_id, slot_date, chat_id, message_id)"
+            " VALUES (%s, %s, %s, %s) ON CONFLICT (poll_id, slot_date) DO NOTHING",
+            (poll_id, slot, chat_id, message_id),
+        )
+
+    async def open_weekly_poll(self, poll_id: str) -> dict | None:
+        """The latest poll of this template that has not been closed yet."""
+        cur = await self.conn.execute(
+            "SELECT * FROM weekly_polls WHERE poll_id = %s AND closed_at IS NULL"
+            " ORDER BY slot_date DESC LIMIT 1",
+            (poll_id,),
+        )
+        return await cur.fetchone()
+
+    async def close_weekly_poll(self, row_id: int, players: int | None) -> None:
+        await self.conn.execute(
+            "UPDATE weekly_polls SET closed_at = now(), players = %s WHERE id = %s",
+            (players, row_id),
+        )

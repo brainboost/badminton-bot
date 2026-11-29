@@ -13,6 +13,7 @@ _OPTIONAL = (
     "rag_eval",
     "rag_debug",
     "admin_ids",
+    "poll_chat_id",
 )
 
 _RAG_EVAL = ("off", "log", "feedback")
@@ -35,6 +36,7 @@ class Config:
     rag_eval: str = "log"
     rag_debug: bool = False  # "on": scores + sources tagline under answers (debugging only)
     admin_ids: frozenset[int] = frozenset()  # Telegram user ids allowed /rag
+    poll_chat_id: int = 0  # group chat for the weekly poll; 0 = not configured
 
 
 @cache
@@ -55,4 +57,5 @@ def load() -> Config:
         rag_eval=rag_eval if (rag_eval := values.get("rag_eval", "log")) in _RAG_EVAL else "log",
         rag_debug=values.get("rag_debug", "off") == "on",
         admin_ids=parse_ids(values.get("admin_ids", "")),
+        poll_chat_id=int(values.get("poll_chat_id", "0")),
     )
