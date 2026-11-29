@@ -134,6 +134,13 @@ async def test_http_error_raises(monkeypatch):
         await W.embed_query("q")
 
 
+async def test_http_error_carries_the_response_body(monkeypatch):
+    body = {"success": False, "errors": [{"code": 5006, "message": "too many tokens in request"}]}
+    serve(monkeypatch, lambda req: httpx.Response(400, json=body))
+    with pytest.raises(CloudflareError, match="too many tokens in request"):
+        await W.embed_documents(["a", "b"])
+
+
 def test_workers_none_without_credentials():
     assert cloudflare.workers(Config("b", "w", "d", "t")) is None
     assert cloudflare.workers(Config("b", "w", "d", "t", cloudflare_account_id="a")) is None

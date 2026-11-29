@@ -42,6 +42,9 @@ class Workers:
                     url, json=body, headers={"Authorization": f"Bearer {self.token}"}
                 )
                 resp.raise_for_status()
+            except httpx.HTTPStatusError as e:
+                # The status line alone ("400 Bad Request") hides why; Cloudflare says in the body.
+                raise CloudflareError(f"{model}: {e} {e.response.text[:500]}") from e
             except httpx.HTTPError as e:
                 raise CloudflareError(f"{model}: {e}") from e
         data = resp.json()
