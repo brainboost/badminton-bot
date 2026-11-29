@@ -53,10 +53,20 @@ class Workers:
         return data["result"]
 
     async def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        """Batches of EMBED_BATCH; when Cloudflare says "input too big" the batch size halves (and
+        stays halved) until it fits, so one text is the floor and its error then propagates."""
         out: list[list[float]] = []
-        for i in range(0, len(texts), EMBED_BATCH):
-            res = await self._run(EMBED_MODEL, {"documents": texts[i : i + EMBED_BATCH]})
+        size, i = EMBED_BATCH, 0
+        while i < len(texts):
+            try:
+                res = await self._run(EMBED_MODEL, {"documents": texts[i : i + size]})
+            except CloudflareError as e:
+                if "input too big" not in str(e) or size == 1:
+                    raise
+                size //= 2
+                continue
             out += res["data"]
+            i += size
         return out
 
     async def embed_query(self, text: str) -> list[float]:
