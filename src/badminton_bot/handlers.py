@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 
 import boto3
 
-from . import cloudflare, config, dates, history, schedule, twojtenis
+from . import cloudflare, config, dates, history, polls, schedule, telegram, twojtenis
 from .db import Db
 from .rag import evals
 
@@ -109,6 +109,98 @@ async def _work(update: dict) -> None:
 
 def refresh(event, context):
     asyncio.run(_refresh())
+
+
+def poll_post(event, context):
+    """EventBridge: post this week's attendance poll. Input: {"poll": "<template id>"}."""
+    asyncio.run(_poll_post(event["poll"]))
+
+
+def poll_close(event, context):
+    """EventBridge: stop the poll and tell the admins how many players it adds up to."""
+    asyncio.run(_poll_close(event["poll"]))
+
+
+def _dm_admins(token: str, admins: frozenset[int], text: str) -> None:
+    """A failed DM (admin never pressed /start) is logged, never raised: the others still count."""
+    if not admins:
+        log.error("no admins to notify", extra={"text": text})
+    for admin in sorted(admins):
+        try:
+            telegram.call(token, "sendMessage", {"chat_id": admin, "text": text})
+        except telegram.TelegramError as e:
+            log.error("admin DM failed", extra={"admin": admin, "error": e.description})
+
+
+async def _poll_post(poll_id: str) -> None:
+    t = polls.TEMPLATES[poll_id]
+    cfg = config.load()
+    if not cfg.poll_chat_id:
+        raise ValueError("poll_chat_id is not set in SSM")
+    db = await Db.connect(cfg.database_url)
+    try:
+        slot = polls.slot_date(t, datetime.now(UTC))
+        if await db.weekly_poll_exists(t.id, slot):
+            log.info("poll already posted", extra={"poll": t.id, "slot": str(slot)})
+            return
+        sent = telegram.call(cfg.bot_token, "sendPoll", polls.build_poll(t, slot, cfg.poll_chat_id))
+        message_id = sent["message_id"]
+        if t.pin:
+            try:
+                telegram.call(
+                    cfg.bot_token,
+                    "pinChatMessage",
+                    {
+                        "chat_id": cfg.poll_chat_id,
+                        "message_id": message_id,
+                        "disable_notification": False,
+                    },
+                )
+            except telegram.TelegramError as e:
+                log.warning("pin failed", extra={"error": e.description})
+                _dm_admins(
+                    cfg.bot_token,
+                    cfg.admin_ids if t.admin_ids is None else t.admin_ids,
+                    f"Could not pin the poll for {slot:%d.%m} ({e.description}).",
+                )
+        await db.add_weekly_poll(t.id, slot, cfg.poll_chat_id, message_id)
+        log.info("poll posted", extra={"poll": t.id, "slot": str(slot), "message_id": message_id})
+    finally:
+        await db.close()
+
+
+async def _poll_close(poll_id: str) -> None:
+    t = polls.TEMPLATES[poll_id]
+    cfg = config.load()
+    admins = cfg.admin_ids if t.admin_ids is None else t.admin_ids
+    db = await Db.connect(cfg.database_url)
+    try:
+        row = await db.open_weekly_poll(t.id)
+        if row is None:
+            log.info("no open poll to close", extra={"poll": t.id})
+            return
+        slot = row["slot_date"]
+        try:
+            result = telegram.call(
+                cfg.bot_token,
+                "stopPoll",
+                {"chat_id": row["chat_id"], "message_id": row["message_id"]},
+            )
+        except telegram.TelegramError as e:
+            if "already been closed" not in e.description:
+                raise
+            # Someone stopped it by hand: Telegram no longer hands out the counts.
+            _dm_admins(
+                cfg.bot_token, admins, f"The poll for {slot:%d.%m} was already closed: no tally."
+            )
+            await db.close_weekly_poll(row["id"], None)
+            return
+        players = polls.players(t, [o["voter_count"] for o in result["options"]])
+        _dm_admins(cfg.bot_token, admins, polls.admin_text(t, slot, players))
+        await db.close_weekly_poll(row["id"], players)
+        log.info("poll closed", extra={"poll": t.id, "slot": str(slot), "players": players})
+    finally:
+        await db.close()
 
 
 async def _refresh() -> None:

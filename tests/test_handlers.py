@@ -1,3 +1,4 @@
+import dataclasses
 import json
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace as NS
@@ -5,6 +6,7 @@ from types import SimpleNamespace as NS
 import pytest
 
 from badminton_bot import config, handlers
+from badminton_bot.telegram import TelegramError
 
 
 async def _noop():
@@ -14,6 +16,30 @@ async def _noop():
 class FakeDb:
     def __init__(self):
         self.upserts, self.closed = [], False
+        self.polls = []  # weekly_polls rows
+
+    async def weekly_poll_exists(self, poll_id, slot):
+        return any(r["poll_id"] == poll_id and r["slot_date"] == slot for r in self.polls)
+
+    async def add_weekly_poll(self, poll_id, slot, chat_id, message_id):
+        self.polls.append(
+            {
+                "id": len(self.polls) + 1,
+                "poll_id": poll_id,
+                "slot_date": slot,
+                "chat_id": chat_id,
+                "message_id": message_id,
+                "players": None,
+                "closed": False,
+            }
+        )
+
+    async def open_weekly_poll(self, poll_id):
+        return next((r for r in self.polls if r["poll_id"] == poll_id and not r["closed"]), None)
+
+    async def close_weekly_poll(self, row_id, players):
+        row = self.polls[row_id - 1]
+        row["closed"], row["players"] = True, players
 
     async def upsert_schedule(self, rows):
         self.upserts.append(rows)
@@ -157,3 +183,155 @@ def test_acknowledge_failure_is_swallowed(monkeypatch):
 
     monkeypatch.setattr(handlers.urllib.request, "urlopen", boom)
     handlers.acknowledge("42:tok", _upd())  # no exception
+
+
+SLOT = date(2026, 12, 5)
+T = handlers.polls.TEMPLATES["sat-badminton"]
+
+
+class FakeTelegram:
+    """Records Bot API calls; `errors` maps a method (or (method, chat_id)) to an exception."""
+
+    def __init__(self):
+        self.calls, self.errors = [], {}
+        self.results = {
+            "sendPoll": {"message_id": 42},
+            "stopPoll": {"options": [{"voter_count": n} for n in (7, 1, 3)]},
+        }
+
+    def __call__(self, token, method, body):
+        self.calls.append((method, body))
+        if exc := self.errors.get((method, body.get("chat_id"))) or self.errors.get(method):
+            raise exc
+        return self.results.get(method, {})
+
+    def methods(self):
+        return [m for m, _ in self.calls]
+
+    def dms(self):
+        return [(b["chat_id"], b["text"]) for m, b in self.calls if m == "sendMessage"]
+
+
+@pytest.fixture
+def poll_env(fake_db, monkeypatch):
+    monkeypatch.setattr(
+        handlers.config,
+        "load",
+        lambda: config.Config(
+            "t", "s", "postgresql://x", "", poll_chat_id=-100, admin_ids=frozenset({1, 2})
+        ),
+    )
+    monkeypatch.setattr(handlers.polls, "slot_date", lambda t, now: SLOT)
+    tg = FakeTelegram()
+    monkeypatch.setattr(handlers.telegram, "call", tg)
+    return fake_db, tg
+
+
+def _open_poll(db):
+    db.polls.append(
+        {
+            "id": 1,
+            "poll_id": "sat-badminton",
+            "slot_date": SLOT,
+            "chat_id": -100,
+            "message_id": 42,
+            "players": None,
+            "closed": False,
+        }
+    )
+
+
+def test_poll_post_sends_and_stores_without_pin(poll_env):
+    db, tg = poll_env
+    handlers.poll_post({"poll": "sat-badminton"}, None)
+    assert tg.methods() == ["sendPoll"]
+    assert tg.calls[0][1]["chat_id"] == -100
+    assert [(r["chat_id"], r["message_id"], r["slot_date"]) for r in db.polls] == [(-100, 42, SLOT)]
+    assert db.closed
+
+
+def test_poll_post_pins_when_enabled(poll_env, monkeypatch):
+    db, tg = poll_env
+    monkeypatch.setitem(handlers.polls.TEMPLATES, "sat-badminton", dataclasses.replace(T, pin=True))
+    handlers.poll_post({"poll": "sat-badminton"}, None)
+    assert tg.methods() == ["sendPoll", "pinChatMessage"]
+    assert tg.calls[1][1] == {"chat_id": -100, "message_id": 42, "disable_notification": False}
+
+
+def test_poll_post_twice_posts_once(poll_env):
+    db, tg = poll_env
+    handlers.poll_post({"poll": "sat-badminton"}, None)
+    handlers.poll_post({"poll": "sat-badminton"}, None)
+    assert tg.methods() == ["sendPoll"]
+    assert len(db.polls) == 1
+
+
+def test_poll_post_pin_failure_still_stores_and_warns_admins(poll_env, monkeypatch):
+    db, tg = poll_env
+    monkeypatch.setitem(handlers.polls.TEMPLATES, "sat-badminton", dataclasses.replace(T, pin=True))
+    tg.errors["pinChatMessage"] = TelegramError("not enough rights to pin a message")
+    handlers.poll_post({"poll": "sat-badminton"}, None)
+    assert len(db.polls) == 1
+    assert sorted(chat for chat, _ in tg.dms()) == [1, 2]
+
+
+def test_poll_close_tallies_and_notifies(poll_env):
+    db, tg = poll_env
+    _open_poll(db)
+    handlers.poll_close({"poll": "sat-badminton"}, None)
+    assert tg.calls[0] == ("stopPoll", {"chat_id": -100, "message_id": 42})
+    assert sorted(chat for chat, _ in tg.dms()) == [1, 2]
+    assert all("9 players" in text for _, text in tg.dms())
+    assert (db.polls[0]["closed"], db.polls[0]["players"]) == (True, 9)
+    assert db.closed
+
+
+def test_poll_close_without_open_poll_is_noop(poll_env):
+    db, tg = poll_env
+    handlers.poll_close({"poll": "sat-badminton"}, None)
+    assert tg.calls == []
+    assert db.closed
+
+
+def test_poll_close_already_closed_poll(poll_env):
+    db, tg = poll_env
+    _open_poll(db)
+    tg.errors["stopPoll"] = TelegramError("Bad Request: poll has already been closed")
+    handlers.poll_close({"poll": "sat-badminton"}, None)
+    assert sorted(chat for chat, _ in tg.dms()) == [1, 2]
+    assert all("no tally" in text for _, text in tg.dms())
+    assert (db.polls[0]["closed"], db.polls[0]["players"]) == (True, None)
+
+
+def test_poll_close_other_telegram_error_raises(poll_env):
+    db, tg = poll_env
+    _open_poll(db)
+    tg.errors["stopPoll"] = TelegramError("Bad Request: chat not found")
+    with pytest.raises(TelegramError):
+        handlers.poll_close({"poll": "sat-badminton"}, None)
+    assert not db.polls[0]["closed"]
+    assert db.closed
+
+
+def test_failed_dm_does_not_stop_other_admins(poll_env):
+    db, tg = poll_env
+    _open_poll(db)
+    tg.errors[("sendMessage", 1)] = TelegramError("Forbidden: bot can't initiate conversation")
+    handlers.poll_close({"poll": "sat-badminton"}, None)
+    assert [chat for chat, _ in tg.dms()] == [1, 2]  # both were tried
+    assert db.polls[0]["closed"]
+
+
+def test_unknown_poll_id_raises(poll_env):
+    with pytest.raises(KeyError):
+        handlers.poll_post({"poll": "nope"}, None)
+
+
+def test_poll_post_without_chat_id_raises(poll_env, monkeypatch):
+    db, tg = poll_env
+    monkeypatch.setattr(
+        handlers.config, "load", lambda: config.Config("t", "s", "postgresql://x", "")
+    )
+    with pytest.raises(ValueError, match="poll_chat_id"):
+        handlers.poll_post({"poll": "sat-badminton"}, None)
+    assert tg.calls == []
