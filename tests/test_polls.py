@@ -32,16 +32,23 @@ def test_players_weights():
 
 def test_verdict_thresholds():
     # Two courts: capacity 8.
-    got = {n: polls.verdict(T, n) for n in (0, 4, 5, 8, 10, 11, 12)}
+    got = {n: polls.verdict(T, n) for n in (0, 4, 5, 7, 8, 10, 11, 12)}
     assert got == {
         0: "cancel",
         4: "cancel",
-        5: "ok",
+        5: "under",
+        7: "under",
         8: "ok",
         10: "ok",
         11: "borderline",
         12: "book",
     }
+
+
+def test_admin_text_under_capacity_has_no_negative_extra():
+    text = polls.admin_text(T, date(2026, 11, 28), 6)
+    assert text == T.texts["under"].format(date="28.11", players=6, courts=2, capacity=8, extra=-2)
+    assert "-2" not in text and "6 players" in text
 
 
 def test_admin_text_example():

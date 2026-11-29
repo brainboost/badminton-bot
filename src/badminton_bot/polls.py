@@ -17,7 +17,9 @@ class PollTemplate:
     id: str
     question: str  # {date}, {start}, {end}
     options: tuple[tuple[str, int], ...]  # (label, how many players the option counts for)
-    texts: dict[str, str]  # admin message per verdict; {date} {players} {courts} {capacity} {extra}
+    # admin message per verdict (under|ok|borderline|book|cancel);
+    # fields {date} {players} {courts} {capacity} {extra}
+    texts: dict[str, str]
     lang: str = "en"
     game_weekday: int = 5
     start: time = time(19, 0)
@@ -45,6 +47,8 @@ TEMPLATES: dict[str, PollTemplate] = {
         question="Błonia Sport, two courts\n\n{date} {start}-{end}",
         options=(("Yes ✅", 1), ("Yes +1 ✅✅", 2), ("No 😠", 0)),
         texts={
+            "under": "{date}: {players} players for {courts} courts (room for {capacity}). "
+            "Everyone fits.",
             "ok": "{date}: {players} players for {courts} courts (room for {capacity}). "
             "Fine, rotation covers {extra} extra.",
             "borderline": "{date}: {players} players for {courts} courts (room for {capacity}), "
@@ -90,7 +94,7 @@ def verdict(t: PollTemplate, players: int) -> str:
         return "book"
     if extra >= t.borderline_extra:
         return "borderline"
-    return "ok"
+    return "under" if extra < 0 else "ok"
 
 
 def admin_text(t: PollTemplate, slot: date, players: int) -> str:

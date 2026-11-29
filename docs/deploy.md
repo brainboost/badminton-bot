@@ -70,8 +70,10 @@ template (slot, courts, texts, thresholds) lives in `src/badminton_bot/polls.py`
   smoke test below. Changes apply on the next Lambda cold start or a redeploy. Without it
   `PollPost` fails with `poll_chat_id is not set in SSM`.
 - **Migration `004`** adds `weekly_polls`: re-run `scripts/db_init.py` before deploying.
-- **Admins** are the SSM `admin_ids`. They must have started the bot (`/start`) to receive DMs;
-  a failed DM is only logged (`admin DM failed`), it does not raise or alarm.
+- **Admins** are the SSM `admin_ids`. They must have started the bot (`/start`) to receive DMs.
+  One admin's failed DM is only logged (`admin DM failed`); if no admin can be reached,
+  `PollClose` still closes the row and then fails, so the alarm email fires. `PollClose` also
+  alerts the admins and fails when Friday comes and no poll was ever recorded for that week.
 - **Pinning** is off by default (many groups don't give bots admin rights). Set `pin=True` on
   the template to pin the poll; the bot then needs the "pin messages" admin right, otherwise the
   poll is still posted and the admins get a "could not pin" DM.
@@ -83,6 +85,9 @@ template (slot, courts, texts, thresholds) lives in `src/badminton_bot/polls.py`
     --payload '{"poll":"sat-badminton"}' --cli-binary-format raw-in-base64-out out.json
   ```
   Function names are in the CloudFormation stack resources (`PollPost…`, `PollClose…`).
+  **Before switching `poll_chat_id` to the real group, delete the test rows**, or the real
+  Sunday post sees "already posted" for that week and skips it (and `PollClose` would stop the
+  test poll): `DELETE FROM weekly_polls WHERE chat_id = <test chat id>;`.
 - **Another chat later:** add a `TEMPLATES` entry (own id, schedule, admins, language, texts) and a
   per-chat SSM chat id; the CDK creates the schedule pair per template. Only the single
   `poll_chat_id` is wired today.

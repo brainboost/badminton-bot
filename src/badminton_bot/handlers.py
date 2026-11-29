@@ -121,15 +121,19 @@ def poll_close(event, context):
     asyncio.run(_poll_close(event["poll"]))
 
 
-def _dm_admins(token: str, admins: frozenset[int], text: str) -> None:
-    """A failed DM (admin never pressed /start) is logged, never raised: the others still count."""
+def _dm_admins(token: str, admins: frozenset[int], text: str) -> int:
+    """DM every admin; returns how many got it. A failed DM (admin never pressed /start, network
+    error) is logged and skipped so the others still count; the caller decides if zero is fatal."""
     if not admins:
         log.error("no admins to notify", extra={"text": text})
+    delivered = 0
     for admin in sorted(admins):
         try:
             telegram.call(token, "sendMessage", {"chat_id": admin, "text": text})
-        except telegram.TelegramError as e:
-            log.error("admin DM failed", extra={"admin": admin, "error": e.description})
+            delivered += 1
+        except (telegram.TelegramError, OSError) as e:
+            log.error("admin DM failed", extra={"admin": admin, "error": str(e)})
+    return delivered
 
 
 async def _poll_post(poll_id: str) -> None:
@@ -177,8 +181,18 @@ async def _poll_close(poll_id: str) -> None:
     try:
         row = await db.open_weekly_poll(t.id)
         if row is None:
-            log.info("no open poll to close", extra={"poll": t.id})
-            return
+            slot = polls.slot_date(t, datetime.now(UTC))
+            if await db.weekly_poll_exists(t.id, slot):
+                log.info("poll already closed", extra={"poll": t.id, "slot": str(slot)})
+                return  # a duplicate fire
+            # The Sunday post never got recorded: say so now, there is still time to react.
+            _dm_admins(
+                cfg.bot_token,
+                admins,
+                f"No poll was recorded for {slot:%d.%m}: it was probably never posted. "
+                "Check the group.",
+            )
+            raise RuntimeError(f"no poll recorded for {t.id} {slot}")
         slot = row["slot_date"]
         try:
             result = telegram.call(
@@ -190,15 +204,15 @@ async def _poll_close(poll_id: str) -> None:
             if "already been closed" not in e.description:
                 raise
             # Someone stopped it by hand: Telegram no longer hands out the counts.
-            _dm_admins(
-                cfg.bot_token, admins, f"The poll for {slot:%d.%m} was already closed: no tally."
-            )
-            await db.close_weekly_poll(row["id"], None)
-            return
-        players = polls.players(t, [o["voter_count"] for o in result["options"]])
-        _dm_admins(cfg.bot_token, admins, polls.admin_text(t, slot, players))
-        await db.close_weekly_poll(row["id"], players)
+            players, text = None, f"The poll for {slot:%d.%m} was already closed: no tally."
+        else:
+            players = polls.players(t, [o["voter_count"] for o in result["options"]])
+            text = polls.admin_text(t, slot, players)
+        delivered = _dm_admins(cfg.bot_token, admins, text)
+        await db.close_weekly_poll(row["id"], players)  # the poll is stopped either way
         log.info("poll closed", extra={"poll": t.id, "slot": str(slot), "players": players})
+        if not delivered:
+            raise RuntimeError(f"no admin could be notified about the {slot:%d.%m} poll")
     finally:
         await db.close()
 

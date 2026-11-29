@@ -24,6 +24,14 @@ def parse_ids(value: str) -> frozenset[int]:
     return frozenset(int(x) for x in value.replace(",", " ").split() if x.isdigit())
 
 
+def _int_or_zero(value: str) -> int:
+    """A typo in an optional parameter must not break webhook and worker, which share the loader."""
+    try:
+        return int(value)
+    except ValueError:
+        return 0
+
+
 @dataclass(frozen=True)
 class Config:
     bot_token: str
@@ -57,5 +65,5 @@ def load() -> Config:
         rag_eval=rag_eval if (rag_eval := values.get("rag_eval", "log")) in _RAG_EVAL else "log",
         rag_debug=values.get("rag_debug", "off") == "on",
         admin_ids=parse_ids(values.get("admin_ids", "")),
-        poll_chat_id=int(values.get("poll_chat_id", "0")),
+        poll_chat_id=_int_or_zero(values.get("poll_chat_id", "")),
     )

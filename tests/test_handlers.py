@@ -286,10 +286,22 @@ def test_poll_close_tallies_and_notifies(poll_env):
     assert db.closed
 
 
-def test_poll_close_without_open_poll_is_noop(poll_env):
+def test_poll_close_twice_is_noop(poll_env):
     db, tg = poll_env
+    _open_poll(db)
     handlers.poll_close({"poll": "sat-badminton"}, None)
+    tg.calls.clear()
+    handlers.poll_close({"poll": "sat-badminton"}, None)  # row exists and is closed: duplicate fire
     assert tg.calls == []
+    assert db.closed
+
+
+def test_poll_close_with_no_poll_recorded_alerts_admins_and_raises(poll_env):
+    db, tg = poll_env  # the Sunday post never happened
+    with pytest.raises(RuntimeError, match="no poll"):
+        handlers.poll_close({"poll": "sat-badminton"}, None)
+    assert tg.methods() == ["sendMessage", "sendMessage"]
+    assert all("05.12" in text for _, text in tg.dms())
     assert db.closed
 
 
@@ -320,6 +332,24 @@ def test_failed_dm_does_not_stop_other_admins(poll_env):
     handlers.poll_close({"poll": "sat-badminton"}, None)
     assert [chat for chat, _ in tg.dms()] == [1, 2]  # both were tried
     assert db.polls[0]["closed"]
+
+
+def test_network_error_on_one_dm_does_not_stop_other_admins(poll_env):
+    db, tg = poll_env
+    _open_poll(db)
+    tg.errors[("sendMessage", 1)] = TimeoutError("timed out")
+    handlers.poll_close({"poll": "sat-badminton"}, None)
+    assert [chat for chat, _ in tg.dms()] == [1, 2]
+    assert db.polls[0]["closed"]
+
+
+def test_no_admin_reached_closes_the_row_then_raises(poll_env):
+    db, tg = poll_env
+    _open_poll(db)
+    tg.errors["sendMessage"] = TelegramError("Forbidden: bot can't initiate conversation")
+    with pytest.raises(RuntimeError, match="no admin"):
+        handlers.poll_close({"poll": "sat-badminton"}, None)
+    assert (db.polls[0]["closed"], db.polls[0]["players"]) == (True, 9)
 
 
 def test_unknown_poll_id_raises(poll_env):
