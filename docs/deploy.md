@@ -1,9 +1,10 @@
 # Deploy
 
-The stack has three Lambdas:
+The stack has five Lambdas:
 - `Refresh`: EventBridge, every 30 min 07:00–22:30 Europe/Warsaw, writes the schedule into Neon.
 - `Webhook`: public Function URL. Checks Telegram's secret token and async-invokes the worker.
 - `Worker`: handles the update (`/show`, free-text LLM chat).
+- `PollPost` / `PollClose`: the weekly attendance poll (see [Weekly poll](#weekly-poll)).
 
 Deploying does **not** move the bot: Telegram keeps sending updates wherever the webhook points
 (n8n, for the production bot) until you run `scripts/set_webhook.py`.
@@ -55,6 +56,36 @@ Deploying does **not** move the bot: Telegram keeps sending updates wherever the
 `uv run scripts/build_lambda.py && npx aws-cdk@2 deploy`.
 Confirm the SNS subscription email once. Alarms: 3+ failed refreshes in an hour; any worker or
 webhook error. Note the `WebhookUrl` output.
+
+## Weekly poll
+`PollPost` (Sunday 20:00 Europe/Warsaw) posts the attendance poll for the coming Saturday;
+`PollClose` (Friday 12:00) stops it, adds up the players (a "Yes +1" counts twice) and DMs each
+admin a recommendation (enough courts, consider booking one more, or consider cancelling one
+before the Friday 19:00 TwojTenis deadline). The bot never books or cancels anything. The
+template (slot, courts, texts, thresholds) lives in `src/badminton_bot/polls.py`; spec
+`docs/superpowers/specs/2026-11-29-weekly-poll-design.md`.
+
+- **Group chat id:** `aws ssm put-parameter --region eu-central-1 --type String --name /badminton-bot/poll_chat_id --value "<chat id>"`
+  (negative for groups). Point it at a test group first; switch to the real group after the
+  smoke test below. Changes apply on the next Lambda cold start or a redeploy. Without it
+  `PollPost` fails with `poll_chat_id is not set in SSM`.
+- **Migration `004`** adds `weekly_polls`: re-run `scripts/db_init.py` before deploying.
+- **Admins** are the SSM `admin_ids`. They must have started the bot (`/start`) to receive DMs;
+  a failed DM is only logged (`admin DM failed`), it does not raise or alarm.
+- **Pinning** is off by default (many groups don't give bots admin rights). Set `pin=True` on
+  the template to pin the poll; the bot then needs the "pin messages" admin right, otherwise the
+  poll is still posted and the admins get a "could not pin" DM.
+- **Smoke test** (test group, test bot): invoke `PollPost`, check the poll, invoke it again and
+  confirm there is no second poll, vote, invoke `PollClose`, confirm the admin DM and the final
+  results (`MSYS_NO_PATHCONV=1` in Git Bash):
+  ```sh
+  aws lambda invoke --profile bboost --region eu-central-1 --function-name <PollPost function name> \
+    --payload '{"poll":"sat-badminton"}' --cli-binary-format raw-in-base64-out out.json
+  ```
+  Function names are in the CloudFormation stack resources (`PollPost…`, `PollClose…`).
+- **Another chat later:** add a `TEMPLATES` entry (own id, schedule, admins, language, texts) and a
+  per-chat SSM chat id; the CDK creates the schedule pair per template. Only the single
+  `poll_chat_id` is wired today.
 
 ## Knowledge base (RAG)
 The stack has an S3 bucket for the source files of ingested documents (output `KnowledgeBucket`,
