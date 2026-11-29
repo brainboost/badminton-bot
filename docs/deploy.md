@@ -117,6 +117,9 @@ document) when `/badminton-bot/deepseek_api_key` (SecureString) exists; the scri
 directly, so the Lambda never sees it. `--llm deepseek-flash` or `--llm gemma` (Workers AI, free)
 for comparison. Documents then go to DeepSeek's API (China) — fine for public rules, decide per
 document for anything private. Embeddings always come from Workers AI.
+- A new version under a different file name is a second document. Pass
+  `--replace <old file name>` (one file per run; the name is in `/rag list`) to drop the old
+  one in the same transaction as the write.
 - Replacing a document leaves its old original in S3.
 - PDF figures are dropped (text and tables only).
 - Cloudflare's free allowance (10k neurons/day) is shared with the bot's live judge: run big

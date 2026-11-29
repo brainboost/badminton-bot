@@ -181,8 +181,10 @@ async def ingest(
     workers,
     put_original: Callable[[str, bytes], None],
     llm=None,
+    replaces: str | None = None,
 ) -> Summary:
-    """`llm` (anything with `chat_json`) does classify / outline / contexts; default `workers`."""
+    """`llm` (anything with `chat_json`) does classify / outline / contexts; default `workers`.
+    `replaces`: name of an older version to drop in the same transaction as the write."""
     llm = llm or workers
     t0 = time.monotonic()
     sha = hashlib.sha256(data).hexdigest()
@@ -206,7 +208,9 @@ async def ingest(
         for i, (p, e) in enumerate(zip(parts, embeddings, strict=True))
     ]
     put_original(s3_key, data)  # just before the write: a failed file stores nothing
-    await db.replace_document({"name": name, "sha256": sha, "s3_key": s3_key, **info}, chunks)
+    await db.replace_document(
+        {"name": name, "sha256": sha, "s3_key": s3_key, **info}, chunks, replaces
+    )
     return Summary(
         name, "ingested", info["title"], info["kind"], len(chunks), time.monotonic() - t0
     )

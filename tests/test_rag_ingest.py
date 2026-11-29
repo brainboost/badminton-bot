@@ -23,11 +23,12 @@ class FakeDb:
     async def document_exists(self, sha):
         return sha in self.shas
 
-    async def replace_document(self, doc, chunks):
+    async def replace_document(self, doc, chunks, replaces=None):
         self.replace_calls += 1
-        old = self.docs.pop(doc["name"], None)
-        if old:
-            self.shas.discard(old[0]["sha256"])
+        for name in (doc["name"], replaces):
+            old = self.docs.pop(name, None)
+            if old:
+                self.shas.discard(old[0]["sha256"])
         self.docs[doc["name"]] = (doc, chunks)
         self.shas.add(doc["sha256"])
         return len(self.docs)
@@ -64,10 +65,15 @@ def contexts_for_count(prompt):
     return {"contexts": [f"ctx {i}" for i in range(n)]}
 
 
-async def run(name, data, db, workers, puts=None):
+async def run(name, data, db, workers, puts=None, replaces=None):
     puts = [] if puts is None else puts
     summary = await ingest(
-        name, data, db=db, workers=workers, put_original=lambda k, b: puts.append((k, b))
+        name,
+        data,
+        db=db,
+        workers=workers,
+        put_original=lambda k, b: puts.append((k, b)),
+        replaces=replaces,
     )
     return summary, puts
 
@@ -211,3 +217,23 @@ def test_sample_takes_start_middles_and_end():
     assert len(parts) == 5 and parts[0] == text[:1500] and parts[-1] == text[-500:]
     assert [len(p) for p in parts[1:-1]] == [800, 800, 800]
     assert ingest_mod._sample(s[:100]) == s[:100]  # short documents go whole
+
+
+async def test_replaces_drops_the_old_name_when_the_new_file_is_named_differently():
+    db = FakeDb()
+    await run("laws-v1.md", RULES, db, FakeWorkers(STRUCTURED, contexts_for_count))
+    await run(
+        "laws-v2.md",
+        RULES + b" Extra.",
+        db,
+        FakeWorkers(STRUCTURED, contexts_for_count),
+        replaces="laws-v1.md",
+    )
+    assert list(db.docs) == ["laws-v2.md"]
+
+
+async def test_without_replaces_a_renamed_file_is_a_second_document():
+    db = FakeDb()
+    await run("laws-v1.md", RULES, db, FakeWorkers(STRUCTURED, contexts_for_count))
+    await run("laws-v2.md", RULES + b" Extra.", db, FakeWorkers(STRUCTURED, contexts_for_count))
+    assert sorted(db.docs) == ["laws-v1.md", "laws-v2.md"]
