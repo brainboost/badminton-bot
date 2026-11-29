@@ -45,7 +45,7 @@ TEMPLATES: dict[str, PollTemplate] = {
     "sat-badminton": PollTemplate(
         id="sat-badminton",
         question="Błonia Sport, two courts\n\n{date} {start}-{end}",
-        options=(("Yes ✅", 1), ("Yes +1 ✅✅", 2), ("No 😠", 0)),
+        options=(("Yes ✅", 1), ("Yes +1 ✅✅", 2), ("No 😢", 0)),
         texts={
             "under": "{date}: {players} players for {courts} courts (room for {capacity}). "
             "Everyone fits.",

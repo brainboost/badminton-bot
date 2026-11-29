@@ -20,7 +20,7 @@ def test_build_poll():
     assert body["chat_id"] == -100
     assert body["question"] == "Błonia Sport, two courts\n\n28.11 19:00-21:00"
     assert len(body["question"]) <= 300
-    assert [o["text"] for o in body["options"]] == ["Yes ✅", "Yes +1 ✅✅", "No 😠"]
+    assert [o["text"] for o in body["options"]] == ["Yes ✅", "Yes +1 ✅✅", "No 😢"]
     assert body["is_anonymous"] is False
     assert body["allows_multiple_answers"] is False
 
