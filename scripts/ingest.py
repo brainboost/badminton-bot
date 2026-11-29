@@ -17,7 +17,7 @@ from pathlib import Path
 import boto3
 
 from badminton_bot import cloudflare, config, deepseek
-from badminton_bot.db import Db
+from badminton_bot.db import PerCallDb
 from badminton_bot.rag.ingest import ingest
 
 
@@ -50,32 +50,29 @@ async def main(files: list[Path], llm_choice: str, replace: str | None = None) -
     def put_original(key: str, data: bytes) -> None:
         s3.put_object(Bucket=bucket, Key=key, Body=data)
 
-    db = await Db.connect(cfg.database_url)
+    db = PerCallDb(cfg.database_url)  # ingesting one file takes minutes: no idle connection
     done = failed = 0
-    try:
-        if replace and replace not in {d["name"] for d in await db.documents()}:
-            sys.exit(f"--replace: no ingested document named {replace!r} (see /rag list)")
-        for path in files:
-            try:
-                s = await ingest(
-                    path.name,
-                    path.read_bytes(),
-                    db=db,
-                    workers=workers,
-                    put_original=put_original,
-                    llm=llm,
-                    replaces=replace,
-                )
-                print(f"{s.name}: {s.status} · {s.kind} · {s.chunks} chunks · {s.seconds:.1f}s")
-                done += 1
-            except Exception as e:
-                print(f"{path.name}: FAILED {e}")
-                failed += 1
-        if done:
-            await db.vacuum_chunks()
-            print("BM25 statistics refreshed")
-    finally:
-        await db.close()
+    if replace and replace not in {d["name"] for d in await db.documents()}:
+        sys.exit(f"--replace: no ingested document named {replace!r} (see /rag list)")
+    for path in files:
+        try:
+            s = await ingest(
+                path.name,
+                path.read_bytes(),
+                db=db,
+                workers=workers,
+                put_original=put_original,
+                llm=llm,
+                replaces=replace,
+            )
+            print(f"{s.name}: {s.status} · {s.kind} · {s.chunks} chunks · {s.seconds:.1f}s")
+            done += 1
+        except Exception as e:
+            print(f"{path.name}: FAILED {e}")
+            failed += 1
+    if done:
+        await db.vacuum_chunks()
+        print("BM25 statistics refreshed")
     return 1 if failed else 0
 
 

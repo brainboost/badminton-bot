@@ -116,6 +116,25 @@ def _vector(values: list[float] | None) -> str | None:
     return None if values is None else "[" + ",".join(map(str, values)) + "]"
 
 
+class PerCallDb:
+    """A fresh connection for every call, closed after it. For long jobs (ingestion): minutes of
+    LLM calls between two queries leave a held connection idle, and Neon drops it ("SSL
+    connection has been closed unexpectedly"). Offers whatever `Db` offers."""
+
+    def __init__(self, url: str):
+        self.url = url
+
+    def __getattr__(self, name: str):
+        async def call(*args, **kwargs):
+            db = await Db.connect(self.url)
+            try:
+                return await getattr(db, name)(*args, **kwargs)
+            finally:
+                await db.close()
+
+        return call
+
+
 class Db:
     def __init__(self, conn: AsyncConnection):
         self.conn = conn
