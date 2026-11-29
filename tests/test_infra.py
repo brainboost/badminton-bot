@@ -16,7 +16,7 @@ def test_stack():
         )
     )
 
-    template.resource_count_is("AWS::Lambda::Function", 3)
+    template.resource_count_is("AWS::Lambda::Function", 5)
     template.has_resource_properties(
         "AWS::Lambda::Function",
         {
@@ -39,10 +39,27 @@ def test_stack():
         {"Runtime": "python3.13", "Handler": "badminton_bot.handlers.refresh", "Timeout": 300},
     )
     # A failed run is not retried: the next one is 30 minutes away.
-    # Refresh and worker: no async retries.
+    # Refresh, worker and both poll jobs: no async retries.
     template.resource_properties_count_is(
-        "AWS::Lambda::EventInvokeConfig", {"MaximumRetryAttempts": 0}, 2
+        "AWS::Lambda::EventInvokeConfig", {"MaximumRetryAttempts": 0}, 4
     )
+    # Weekly poll: posted Sunday 20:00, stopped Friday 12:00 (Warsaw), template id as input.
+    for handler, cron, poll_input in [
+        ("poll_post", "cron(0 20 ? * SUN *)", '{"poll":"sat-badminton"}'),
+        ("poll_close", "cron(0 12 ? * FRI *)", '{"poll":"sat-badminton"}'),
+    ]:
+        template.has_resource_properties(
+            "AWS::Lambda::Function",
+            {"Handler": f"badminton_bot.handlers.{handler}", "Timeout": 60},
+        )
+        template.has_resource_properties(
+            "AWS::Scheduler::Schedule",
+            {
+                "ScheduleExpression": cron,
+                "ScheduleExpressionTimezone": "Europe/Warsaw",
+                "Target": Match.object_like({"Input": poll_input}),
+            },
+        )
     template.has_resource_properties(
         "AWS::Scheduler::Schedule",
         {

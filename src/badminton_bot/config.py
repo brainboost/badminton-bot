@@ -13,6 +13,7 @@ _OPTIONAL = (
     "rag_eval",
     "rag_debug",
     "admin_ids",
+    "poll_chat_id",
 )
 
 _RAG_EVAL = ("off", "log", "feedback")
@@ -21,6 +22,14 @@ _RAG_EVAL = ("off", "log", "feedback")
 def parse_ids(value: str) -> frozenset[int]:
     """ "123, 456" -> {123, 456}; junk entries are skipped."""
     return frozenset(int(x) for x in value.replace(",", " ").split() if x.isdigit())
+
+
+def _int_or_zero(value: str) -> int:
+    """A typo in an optional parameter must not break webhook and worker, which share the loader."""
+    try:
+        return int(value)
+    except ValueError:
+        return 0
 
 
 @dataclass(frozen=True)
@@ -35,6 +44,7 @@ class Config:
     rag_eval: str = "log"
     rag_debug: bool = False  # "on": scores + sources tagline under answers (debugging only)
     admin_ids: frozenset[int] = frozenset()  # Telegram user ids allowed /rag
+    poll_chat_id: int = 0  # group chat for the weekly poll; 0 = not configured
 
 
 @cache
@@ -55,4 +65,5 @@ def load() -> Config:
         rag_eval=rag_eval if (rag_eval := values.get("rag_eval", "log")) in _RAG_EVAL else "log",
         rag_debug=values.get("rag_debug", "off") == "on",
         admin_ids=parse_ids(values.get("admin_ids", "")),
+        poll_chat_id=_int_or_zero(values.get("poll_chat_id", "")),
     )

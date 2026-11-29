@@ -67,6 +67,14 @@ def test_rag_eval_defaults_to_log(monkeypatch):
     assert _load_with(monkeypatch, {"rag_eval": "bogus"}).rag_eval == "log"
 
 
+def test_poll_chat_id(monkeypatch):
+    assert _load_with(monkeypatch, {}).poll_chat_id == 0
+    assert _load_with(monkeypatch, {"poll_chat_id": "-100123"}).poll_chat_id == -100123
+    # A typo in this optional parameter must not take the whole bot down.
+    for bad in ("@mygroup", "--5", "-", "1.5"):
+        assert _load_with(monkeypatch, {"poll_chat_id": bad}).poll_chat_id == 0
+
+
 def test_admin_ids_parsed(monkeypatch):
     assert _load_with(monkeypatch, {}).admin_ids == frozenset()
     assert _load_with(monkeypatch, {"admin_ids": "123, 456,x"}).admin_ids == {123, 456}

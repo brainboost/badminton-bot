@@ -285,3 +285,17 @@ async def test_rag_evals_insert_and_cleanup(db):
     assert await cur.fetchall() == [{"status": "skipped", "chunk_ids": [1, 2]}]
     with pytest.raises(psycopg.errors.CheckViolation):
         await db.add_rag_eval(row | {"status": "bogus"})
+
+
+async def test_weekly_poll_lifecycle(db):
+    assert not await db.weekly_poll_exists("p", DAY)
+    assert await db.weekly_poll("p", DAY) is None
+    await db.add_weekly_poll("p", DAY, -1, 10)
+    await db.add_weekly_poll("p", DAY, -1, 99)  # same slot: ignored
+    assert await db.weekly_poll_exists("p", DAY)
+    row = await db.weekly_poll("p", DAY)
+    assert (row["message_id"], row["closed_at"]) == (10, None)
+    await db.close_weekly_poll(row["id"], 9)
+    row = await db.weekly_poll("p", DAY)
+    assert (row["closed_at"] is not None, row["players"]) == (True, 9)
+    assert await db.weekly_poll("p", DAY + timedelta(days=7)) is None  # other weeks are not it
