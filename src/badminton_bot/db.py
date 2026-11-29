@@ -295,12 +295,10 @@ class Db:
             (poll_id, slot, chat_id, message_id),
         )
 
-    async def open_weekly_poll(self, poll_id: str) -> dict | None:
-        """The latest poll of this template that has not been closed yet."""
+    async def weekly_poll(self, poll_id: str, slot: date) -> dict | None:
+        """The row for this game day, open (`closed_at` is None) or closed; None if never posted."""
         cur = await self.conn.execute(
-            "SELECT * FROM weekly_polls WHERE poll_id = %s AND closed_at IS NULL"
-            " ORDER BY slot_date DESC LIMIT 1",
-            (poll_id,),
+            "SELECT * FROM weekly_polls WHERE poll_id = %s AND slot_date = %s", (poll_id, slot)
         )
         return await cur.fetchone()
 

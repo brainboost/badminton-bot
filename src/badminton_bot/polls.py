@@ -17,8 +17,8 @@ class PollTemplate:
     id: str
     question: str  # {date}, {start}, {end}
     options: tuple[tuple[str, int], ...]  # (label, how many players the option counts for)
-    # admin message per verdict (under|ok|borderline|book|cancel);
-    # fields {date} {players} {courts} {capacity} {extra}
+    # admin message per verdict (cancel|fits|ok|borderline|book); fields {date} {players_label}
+    # ("1 player", "9 players") {players} {courts} {capacity} {extra}
     texts: dict[str, str]
     lang: str = "en"
     game_weekday: int = 5
@@ -47,15 +47,15 @@ TEMPLATES: dict[str, PollTemplate] = {
         question="Błonia Sport, two courts\n\n{date} {start}-{end}",
         options=(("Yes ✅", 1), ("Yes +1 ✅✅", 2), ("No 😢", 0)),
         texts={
-            "under": "{date}: {players} players for {courts} courts (room for {capacity}). "
+            "fits": "{date}: {players_label} for {courts} courts (room for {capacity}). "
             "Everyone fits.",
-            "ok": "{date}: {players} players for {courts} courts (room for {capacity}). "
+            "ok": "{date}: {players_label} for {courts} courts (room for {capacity}). "
             "Fine, rotation covers {extra} extra.",
-            "borderline": "{date}: {players} players for {courts} courts (room for {capacity}), "
+            "borderline": "{date}: {players_label} for {courts} courts (room for {capacity}), "
             "{extra} extra. Borderline: consider booking one more court.",
-            "book": "{date}: {players} players for {courts} courts (room for {capacity}), "
+            "book": "{date}: {players_label} for {courts} courts (room for {capacity}), "
             "{extra} extra. Book one more court before Friday 19:00.",
-            "cancel": "{date}: only {players} players for {courts} courts (room for {capacity}). "
+            "cancel": "{date}: only {players_label} for {courts} courts (room for {capacity}). "
             "Consider cancelling a court before Friday 19:00.",
         },
     )
@@ -94,13 +94,14 @@ def verdict(t: PollTemplate, players: int) -> str:
         return "book"
     if extra >= t.borderline_extra:
         return "borderline"
-    return "under" if extra < 0 else "ok"
+    return "fits" if extra <= 0 else "ok"
 
 
 def admin_text(t: PollTemplate, slot: date, players: int) -> str:
     return t.texts[verdict(t, players)].format(
         date=f"{slot:%d.%m}",
         players=players,
+        players_label=f"{players} player" + ("" if players == 1 else "s"),
         courts=t.courts_booked,
         capacity=t.capacity,
         extra=players - t.capacity,

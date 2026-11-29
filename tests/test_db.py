@@ -289,12 +289,13 @@ async def test_rag_evals_insert_and_cleanup(db):
 
 async def test_weekly_poll_lifecycle(db):
     assert not await db.weekly_poll_exists("p", DAY)
+    assert await db.weekly_poll("p", DAY) is None
     await db.add_weekly_poll("p", DAY, -1, 10)
     await db.add_weekly_poll("p", DAY, -1, 99)  # same slot: ignored
     assert await db.weekly_poll_exists("p", DAY)
-    row = await db.open_weekly_poll("p")
-    assert row["message_id"] == 10
+    row = await db.weekly_poll("p", DAY)
+    assert (row["message_id"], row["closed_at"]) == (10, None)
     await db.close_weekly_poll(row["id"], 9)
-    assert await db.open_weekly_poll("p") is None
-    await db.add_weekly_poll("p", DAY + timedelta(days=7), -1, 11)
-    assert (await db.open_weekly_poll("p"))["message_id"] == 11
+    row = await db.weekly_poll("p", DAY)
+    assert (row["closed_at"] is not None, row["players"]) == (True, 9)
+    assert await db.weekly_poll("p", DAY + timedelta(days=7)) is None  # other weeks are not it

@@ -42,7 +42,7 @@
 **Interfaces:**
 - Produces:
   - `@dataclass(frozen=True) PollTemplate` with fields and defaults: `id: str`, `lang: str = "en"`, `game_weekday: int = 5` (Mon=0), `start: time = time(19, 0)`, `end: time = time(21, 0)`, `post_weekday: int = 6`, `post_time: time = time(20, 0)`, `close_weekday: int = 4`, `close_time: time = time(12, 0)`, `courts_booked: int = 2`, `players_per_court: int = 4`, `borderline_extra: int = 3`, `book_extra: int = 4`, `min_players: int = 5`, `pin: bool = False`, `admin_ids: frozenset[int] | None = None`, `question: str` (format string with `{date}`, `{start}`, `{end}`), `options: tuple[tuple[str, int], ...]` (label, players the option counts for), `texts: dict[str, str]` (admin message per verdict key `ok|borderline|book|cancel`, format fields `{date}`, `{players}`, `{courts}`, `{capacity}`, `{extra}`).
-  - `TEMPLATES: dict[str, PollTemplate]` with one entry `"sat-badminton"`: question `"Błonia Sport, two courts\n\n{date} {start}-{end}"`, options `(("Yes ✅", 1), ("Yes +1 ✅✅", 2), ("No 😠", 0))`, English admin texts.
+  - `TEMPLATES: dict[str, PollTemplate]` with one entry `"sat-badminton"`: question `"Błonia Sport, two courts\n\n{date} {start}-{end}"`, options `(("Yes ✅", 1), ("Yes +1 ✅✅", 2), ("No 😢", 0))`, English admin texts.
   - `CRON_DAYS: tuple[str, ...] = ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")`.
   - `slot_date(t: PollTemplate, now: datetime) -> date`: the next `game_weekday` on or after today's Warsaw date.
   - `build_poll(t: PollTemplate, slot: date, chat_id: int) -> dict`: the `sendPoll` JSON body (`chat_id`, `question`, `options: [{"text": label}]`, `is_anonymous: False`, `allows_multiple_answers: False`).

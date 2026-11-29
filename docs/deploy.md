@@ -54,8 +54,8 @@ Deploying does **not** move the bot: Telegram keeps sending updates wherever the
 
 ## Deploy
 `uv run scripts/build_lambda.py && npx aws-cdk@2 deploy`.
-Confirm the SNS subscription email once. Alarms: 3+ failed refreshes in an hour; any worker or
-webhook error. Note the `WebhookUrl` output.
+Confirm the SNS subscription email once. Alarms: 3+ failed refreshes in an hour; any worker,
+webhook or poll-job error. Note the `WebhookUrl` output.
 
 ## Weekly poll
 `PollPost` (Sunday 20:00 Europe/Warsaw) posts the attendance poll for the coming Saturday;
@@ -88,6 +88,15 @@ template (slot, courts, texts, thresholds) lives in `src/badminton_bot/polls.py`
   **Before switching `poll_chat_id` to the real group, delete the test rows**, or the real
   Sunday post sees "already posted" for that week and skips it (and `PollClose` would stop the
   test poll): `DELETE FROM weekly_polls WHERE chat_id = <test chat id>;`.
+- **First Friday after a deploy:** if you deploy between Sunday 20:00 and Friday 12:00, there is
+  no row for that week. `PollClose` DMs the admins "No poll was recorded" and the
+  `PollCloseFailing` alarm fires. That is expected; post that week's poll by hand.
+- **Recovery (real group):** if `PollPost` failed after the poll went out, or someone deleted
+  the poll, fix the row instead of rerunning blindly: `DELETE FROM weekly_polls WHERE poll_id =
+  'sat-badminton' AND slot_date = 'YYYY-MM-DD';` then invoke `PollPost` (a poll that is still in
+  the group needs its row inserted by hand instead, or the rerun posts a second one).
+- **Which bot posts:** the poll and the admin DMs come from the bot whose token is in SSM
+  `bot_token`. While the stack holds the test bot's token, that is the bot the group sees.
 - **Another chat later:** add a `TEMPLATES` entry (own id, schedule, admins, language, texts) and a
   per-chat SSM chat id; the CDK creates the schedule pair per template. Only the single
   `poll_chat_id` is wired today.

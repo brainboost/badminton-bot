@@ -36,22 +36,27 @@ def test_verdict_thresholds():
     assert got == {
         0: "cancel",
         4: "cancel",
-        5: "under",
-        7: "under",
-        8: "ok",
+        5: "fits",
+        7: "fits",
+        8: "fits",
         10: "ok",
         11: "borderline",
         12: "book",
     }
 
 
-def test_admin_text_under_capacity_has_no_negative_extra():
-    text = polls.admin_text(T, date(2026, 11, 28), 6)
-    assert text == T.texts["under"].format(date="28.11", players=6, courts=2, capacity=8, extra=-2)
-    assert "-2" not in text and "6 players" in text
-
-
-def test_admin_text_example():
-    text = polls.admin_text(T, date(2026, 11, 28), 9)
-    assert text == T.texts["ok"].format(date="28.11", players=9, courts=2, capacity=8, extra=1)
-    assert "28.11" in text and "9" in text and "8" in text
+def test_admin_text_wording():
+    day = date(2026, 11, 28)
+    assert polls.admin_text(T, day, 9) == (
+        "28.11: 9 players for 2 courts (room for 8). Fine, rotation covers 1 extra."
+    )
+    # Under or exactly at capacity: no "extra" talk, no negative numbers.
+    assert polls.admin_text(T, day, 6) == (
+        "28.11: 6 players for 2 courts (room for 8). Everyone fits."
+    )
+    assert polls.admin_text(T, day, 8) == (
+        "28.11: 8 players for 2 courts (room for 8). Everyone fits."
+    )
+    # Singular, and zero.
+    assert polls.admin_text(T, day, 1).startswith("28.11: only 1 player for 2 courts")
+    assert polls.admin_text(T, day, 0).startswith("28.11: only 0 players for 2 courts")

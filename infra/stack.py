@@ -64,7 +64,10 @@ class BotStack(Stack):
         )
 
         # Weekly attendance poll: post on one day, stop and tally on another. One pair of
-        # schedules per template; a failed run is not retried (post is idempotent, close alarms).
+        # schedules per template. Lambda does not retry function errors (retry_attempts=0).
+        # Scheduler's own delivery retry (CDK default: 185 attempts / 24 h) only covers failed
+        # invokes and is harmless here: a redelivered post is skipped by its weekly_polls row, a
+        # redelivered close is a no-op.
         poll_post = function("PollPost", "poll_post", 60, memory=256)
         poll_close = function("PollClose", "poll_close", 60, memory=256)
         for fn in (poll_post, poll_close):
