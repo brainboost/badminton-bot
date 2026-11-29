@@ -55,6 +55,32 @@ async def test_embed_documents_batches_by_50(monkeypatch):
     assert [len(json.loads(r.content)["documents"]) for r in seen] == [50, 50, 20]
 
 
+TOO_BIG = {"success": False, "errors": [{"code": 3030, "message": "AiError: input too big"}]}
+
+
+async def test_embed_documents_halves_the_batch_when_the_input_is_too_big(monkeypatch):
+    def handler(req):
+        docs = json.loads(req.content)["documents"]
+        if len(docs) > 10:
+            return httpx.Response(400, json=TOO_BIG)
+        return httpx.Response(
+            200, json={"success": True, "result": {"data": [[float(d)] for d in docs]}}
+        )
+
+    seen = serve(monkeypatch, handler)
+    vecs = await W.embed_documents([str(i) for i in range(120)])
+    assert vecs == [[float(i)] for i in range(120)]  # nothing lost or reordered
+    sizes = [len(json.loads(r.content)["documents"]) for r in seen]
+    assert sizes[:3] == [50, 25, 12]  # halves until it fits, and stays small afterwards
+    assert max(sizes[3:]) == 6 and sizes.count(50) == 1
+
+
+async def test_embed_documents_raises_when_a_single_text_is_too_big(monkeypatch):
+    serve(monkeypatch, lambda req: httpx.Response(400, json=TOO_BIG))
+    with pytest.raises(CloudflareError, match="input too big"):
+        await W.embed_documents(["x" * 100_000])
+
+
 async def test_embed_query_sends_instruction(monkeypatch):
     seen = serve(monkeypatch, reply("cf_embed_query.json"))
     vec = await W.embed_query("what is a fault")
@@ -132,6 +158,13 @@ async def test_http_error_raises(monkeypatch):
     serve(monkeypatch, lambda req: httpx.Response(500, text="boom"))
     with pytest.raises(CloudflareError):
         await W.embed_query("q")
+
+
+async def test_http_error_carries_the_response_body(monkeypatch):
+    body = {"success": False, "errors": [{"code": 5006, "message": "too many tokens in request"}]}
+    serve(monkeypatch, lambda req: httpx.Response(400, json=body))
+    with pytest.raises(CloudflareError, match="too many tokens in request"):
+        await W.embed_documents(["a", "b"])
 
 
 def test_workers_none_without_credentials():

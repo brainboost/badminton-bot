@@ -200,6 +200,16 @@ async def test_replace_document_inserts_and_replaces_by_name(db):
     assert (await cur.fetchone())["chunks"] == 1
 
 
+async def test_replace_document_replaces_a_differently_named_document(db):
+    await db.replace_document(doc("laws-v1", "a"), [chunk(0, "one", 0)])
+    await db.replace_document(doc("other", "c"), [chunk(0, "keep", 1)])
+    await db.replace_document(doc("laws-v2", "b"), [chunk(0, "two", 2)], replaces="laws-v1")
+    cur = await db.conn.execute("SELECT name FROM documents ORDER BY name")
+    assert [r["name"] for r in await cur.fetchall()] == ["laws-v2", "other"]
+    cur = await db.conn.execute("SELECT text FROM chunks ORDER BY text")
+    assert [r["text"] for r in await cur.fetchall()] == ["keep", "two"]
+
+
 async def test_document_exists_by_sha(db):
     assert not await db.document_exists("abc")
     await db.replace_document(doc("laws", "abc"), [chunk(0, "one", 0)])

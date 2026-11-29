@@ -116,6 +116,25 @@ def _vector(values: list[float] | None) -> str | None:
     return None if values is None else "[" + ",".join(map(str, values)) + "]"
 
 
+class PerCallDb:
+    """A fresh connection for every call, closed after it. For long jobs (ingestion): minutes of
+    LLM calls between two queries leave a held connection idle, and Neon drops it ("SSL
+    connection has been closed unexpectedly"). Offers whatever `Db` offers."""
+
+    def __init__(self, url: str):
+        self.url = url
+
+    def __getattr__(self, name: str):
+        async def call(*args, **kwargs):
+            db = await Db.connect(self.url)
+            try:
+                return await getattr(db, name)(*args, **kwargs)
+            finally:
+                await db.close()
+
+        return call
+
+
 class Db:
     def __init__(self, conn: AsyncConnection):
         self.conn = conn
@@ -237,10 +256,15 @@ class Db:
         cur = await self.conn.execute("SELECT 1 FROM documents WHERE sha256 = %s", (sha256,))
         return await cur.fetchone() is not None
 
-    async def replace_document(self, doc: dict, chunks: list[dict]) -> int:
-        """Swap in a document (and its chunks) by name, in one transaction."""
+    async def replace_document(
+        self, doc: dict, chunks: list[dict], replaces: str | None = None
+    ) -> int:
+        """Swap in a document (and its chunks) by name, in one transaction. `replaces` also
+        drops an older version stored under a different name."""
         async with self.conn.transaction():
-            await self.conn.execute("DELETE FROM documents WHERE name = %s", (doc["name"],))
+            await self.conn.execute(
+                "DELETE FROM documents WHERE name = %s OR name = %s", (doc["name"], replaces)
+            )
             cur = await self.conn.execute(_INSERT_DOCUMENT, {**doc, "chunks": len(chunks)})
             doc_id = (await cur.fetchone())["id"]
             async with self.conn.cursor() as cur:
