@@ -12,6 +12,8 @@ from aws_cdk import aws_sns as sns
 from aws_cdk import aws_sns_subscriptions as subs
 from constructs import Construct
 
+from badminton_bot import polls
+
 SSM_PREFIX = "/badminton-bot"
 # Absolute: the CDK (jsii) process resolves relative paths from its own working directory.
 LAMBDA_BUILD = Path(__file__).resolve().parent.parent / "build" / "lambda"
@@ -61,6 +63,31 @@ class BotStack(Stack):
             target=targets.LambdaInvoke(refresh),
         )
 
+        # Weekly attendance poll: post on one day, stop and tally on another. One pair of
+        # schedules per template; a failed run is not retried (post is idempotent, close alarms).
+        poll_post = function("PollPost", "poll_post", 60, memory=256)
+        poll_close = function("PollClose", "poll_close", 60, memory=256)
+        for fn in (poll_post, poll_close):
+            fn.configure_async_invoke(retry_attempts=0)
+        for t in polls.TEMPLATES.values():
+            for name, fn, weekday, at in (
+                ("PollPost", poll_post, t.post_weekday, t.post_time),
+                ("PollClose", poll_close, t.close_weekday, t.close_time),
+            ):
+                scheduler.Schedule(
+                    self,
+                    f"{name}Schedule-{t.id}",
+                    schedule=scheduler.ScheduleExpression.cron(
+                        minute=str(at.minute),
+                        hour=str(at.hour),
+                        week_day=polls.CRON_DAYS[weekday],
+                        time_zone=TimeZone.EUROPE_WARSAW,
+                    ),
+                    target=targets.LambdaInvoke(
+                        fn, input=scheduler.ScheduleTargetInput.from_object({"poll": t.id})
+                    ),
+                )
+
         # Up to 4 models x 60 s LLM timeout, plus Telegram calls.
         worker = function("Worker", "worker", 300)
         # Not retried: replies and bookings are side effects; the user can resend.
@@ -88,7 +115,7 @@ class BotStack(Stack):
 
         topic = sns.Topic(self, "Alarms")
         topic.add_subscription(subs.EmailSubscription(alarm_email))
-        for fn in (worker, webhook):
+        for fn in (worker, webhook, poll_post, poll_close):
             fn.metric_errors(period=Duration.hours(1)).create_alarm(
                 self,
                 f"{fn.node.id}Failing",
