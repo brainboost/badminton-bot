@@ -37,7 +37,7 @@ This document fixes the cross-cutting decisions for all of them and details sub-
 | Area | Decision | Rationale |
 |---|---|---|
 | Runtime topology | Webhook Lambda → async invoke (`InvocationType=Event`) → worker Lambda; EventBridge Scheduler → refresh Lambda | Fast webhook ack; no queue to pay for or poll (an SQS trigger long-polls even when idle and eats the 1M free requests); no per-chat ordering (accepted, 2026-10-28) |
-| IaC | AWS CDK (Python), single stage `prod` (`dev` added later for experiments) | Same as reference repo `brainboost/chatgpt-telegram-bot` |
+| IaC | AWS CDK (Python), single stage `prod` (`dev` added later for experiments) | Same as reference repo `<owner>/chatgpt-telegram-bot` |
 | Lambda | Python 3.13 runtime, one zip asset (dependencies + package; boto3 comes from the runtime), three handlers | Code stays 3.13-compatible (local dev on 3.14) |
 | Secrets | SSM Parameter Store SecureString | Free (Secrets Manager costs $0.40/secret/month) |
 | Telegram | aiogram 3 used as typed Bot API client only (no dispatcher/polling) | Typed models, no framework magic |

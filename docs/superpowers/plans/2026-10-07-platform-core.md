@@ -86,7 +86,7 @@ docs/deploy.md                    one-time setup + cutover runbook
 - [ ] **Step 1: Add dependencies**
 
 ```bash
-uv add aiogram boto3 httpx "psycopg[binary]" tzdata "twojtenis-mcp @ git+https://github.com/brainboost/mcp_twojtenis_pl@1bbea0a3e32621ccbc981824d2276ce9aa3d9f59"
+uv add aiogram boto3 httpx "psycopg[binary]" tzdata "twojtenis-mcp @ git+https://github.com/<owner>/mcp_twojtenis_pl@1bbea0a3e32621ccbc981824d2276ce9aa3d9f59"
 uv add --dev pytest pytest-asyncio ruff "moto[dynamodb,sqs,ssm]" aws-cdk-lib constructs
 ```
 
