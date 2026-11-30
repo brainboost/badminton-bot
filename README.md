@@ -7,6 +7,12 @@ weekly attendance poll, and remembers each player's name and level, but only if 
 It runs serverless on AWS Lambda with Neon Postgres, so a quiet club group costs close to nothing.
 It is a Python rewrite of an earlier n8n workflow.
 
+> **Design goal: zero running cost, or as close as possible.** This is a hobby-club bot, so every
+> choice favors free tiers and free models: Lambda and Neon free plans, free OpenRouter models with
+> keyless providers as fallback, Cloudflare's free Workers AI allowance, and paid LLM use (DeepSeek)
+> only for one-off document ingestion. A paid component has to earn its place. See
+> [Estimated running cost](#estimated-running-cost).
+
 > **Status:** court availability, the knowledge-base chat, user memory and the weekly poll are live.
 > TwojTenis bookings (`/register`, `/book`, …) are still on the roadmap, see [Roadmap](#roadmap).
 
