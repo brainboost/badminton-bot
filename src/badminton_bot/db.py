@@ -248,7 +248,8 @@ class Db:
 
     async def documents(self) -> list[dict]:
         cur = await self.conn.execute(
-            "SELECT name, title, kind, language, chunks, created FROM documents ORDER BY created"
+            "SELECT name, title, kind, language, chunks, created FROM documents "
+            "ORDER BY created DESC, name"
         )
         return await cur.fetchall()
 

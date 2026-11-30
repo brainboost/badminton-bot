@@ -92,9 +92,10 @@ def render(r: Retrieval) -> str:
 
 
 def rank(hits: list[Hit], document: str, section: str) -> int | None:
-    """1-based rank of the first hit in `document` whose section starts with `section`."""
+    """1-based rank of the first hit whose document name starts with `document` (a stem, so a
+    new edition under a new file name still counts) and whose section starts with `section`."""
     for i, h in enumerate(hits, 1):
-        if h.name == document and (h.section or "").startswith(section):
+        if h.name.startswith(document) and (h.section or "").startswith(section):
             return i
     return None
 
