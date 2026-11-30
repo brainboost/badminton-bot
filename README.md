@@ -77,7 +77,7 @@ question ─► model writes an English query ─► embed (Qwen3) ┐
 
 ### Ingesting documents
 ```sh
-uv run scripts/ingest.py FILE... --profile bboost            # PDF, DOCX, Markdown
+uv run scripts/ingest.py FILE... --profile <aws-profile>     # PDF, DOCX, Markdown
 uv run scripts/ingest.py NEW.pdf --replace OLD.pdf           # new edition replaces the old one
 ```
 It extracts text and tables, chunks by document structure (up to 2000 characters, with section paths), has an LLM write a short context for each chunk, embeds with Workers AI, stores in Neon and keeps the original in S3. It runs on your machine, never in Lambda.
@@ -145,7 +145,7 @@ uv run pytest                           # unit tests (integration and live tests
 uv run ruff check && uv run ruff format --check
 uv run python -m badminton_bot.bot      # local long polling with a test bot token
 uv run scripts/build_lambda.py && npx aws-cdk@2 deploy
-uv run scripts/rag_recall.py --profile bboost    # retrieval quality, no LLM calls
+uv run scripts/rag_recall.py --profile <aws-profile>  # retrieval quality, no LLM calls
 ```
 
 | Path | What is there |
@@ -160,7 +160,7 @@ uv run scripts/rag_recall.py --profile bboost    # retrieval quality, no LLM cal
 | `migrations/` | idempotent SQL, applied by `scripts/db_init.py` |
 | `evals/questions.json` | the retrieval question set |
 
-**Main dependencies:** aiogram, Pydantic AI, freellmpool, psycopg, httpx, boto3, AWS CDK, and [twojtenis-mcp](https://github.com/brainboost/mcp_twojtenis_pl) for the club's schedule API.
+**Main dependencies:** aiogram, Pydantic AI, freellmpool, psycopg, httpx, boto3, AWS CDK, and `twojtenis-mcp` (a git dependency pinned in `pyproject.toml`) for the club's schedule API.
 
 More: [`docs/deploy.md`](docs/deploy.md) (runbook), [`docs/superpowers/specs/`](docs/superpowers/specs/) (designs), [`CLAUDE.md`](CLAUDE.md) (contributor notes).
 
