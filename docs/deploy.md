@@ -81,7 +81,7 @@ template (slot, courts, texts, thresholds) lives in `src/badminton_bot/polls.py`
   confirm there is no second poll, vote, invoke `PollClose`, confirm the admin DM and the final
   results (`MSYS_NO_PATHCONV=1` in Git Bash):
   ```sh
-  aws lambda invoke --profile bboost --region eu-central-1 --function-name <PollPost function name> \
+  aws lambda invoke --profile <aws-profile> --region eu-central-1 --function-name <PollPost function name> \
     --payload '{"poll":"sat-badminton"}' --cli-binary-format raw-in-base64-out out.json
   ```
   Function names are in the CloudFormation stack resources (`PollPost…`, `PollClose…`).
@@ -105,7 +105,7 @@ template (slot, courts, texts, thresholds) lives in `src/badminton_bot/polls.py`
 The stack has an S3 bucket for the source files of ingested documents (output `KnowledgeBucket`,
 retained on stack deletion, private). Ingest from your machine, not a Lambda:
 ```sh
-uv run scripts/ingest.py FILE... --profile bboost
+uv run scripts/ingest.py FILE... --profile <aws-profile>
 ```
 It extracts, chunks, contextualizes and embeds each file, stores chunks in Neon, uploads the
 original to `originals/<sha256>/<name>`, then runs `VACUUM ANALYZE chunks` to refresh BM25
@@ -128,7 +128,7 @@ document for anything private. Embeddings always come from Workers AI.
   (a Neon branch; local pgserver lacks it).
 
 ### Retrieval quality
-`uv run scripts/rag_recall.py --profile bboost` runs the questions in `evals/questions.json`
+`uv run scripts/rag_recall.py --profile <aws-profile>` runs the questions in `evals/questions.json`
 (`document` = `documents.name`, `section` = expected section path prefix) through `search` and prints
 recall@5 and MRR. No LLM calls. Run it after every ingest or model change.
 Baseline (2026-11-02, BWF Laws 4.1 v5.0 + Vocabulary 4.1.5 v7.0, 42 questions incl. 2 PL + 2 RU, section packing + rerank blend): contexts by deepseek-v4-pro recall@5 0.95 · MRR 0.93; deepseek-flash 0.93 · 0.92; gemma 0.95 · 0.87 (chunk-per-clause + rerank-only was 0.90 · 0.70).

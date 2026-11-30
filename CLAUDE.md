@@ -23,7 +23,7 @@ uv run pytest -m integration           # needs TEST_DATABASE_URL; RAG tests need
 uv run pytest -m live                  # hits the real TwojTenis API
 uv run ruff check && uv run ruff format --check
 uv run scripts/build_lambda.py         # build/lambda for CDK
-uv run scripts/ingest.py FILE... --profile bboost    # RAG ingestion (Cloudflare creds + optional deepseek_api_key in SSM)
+uv run scripts/ingest.py FILE... --profile <aws-profile>    # RAG ingestion (Cloudflare creds + optional deepseek_api_key in SSM)
 uv run scripts/set_webhook.py <url> --profile <p>  # manual; moves the SSM bot's traffic (cutover for prod)
 uv run python -m badminton_bot.bot     # local long polling, test bot token
 npx aws-cdk@2 deploy                   # alarm_email in ~/.cdk.json, see docs/deploy.md

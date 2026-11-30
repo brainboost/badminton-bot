@@ -87,7 +87,7 @@ Anti-goals
 
 ### 5.1 Ingest script
 
-`uv run scripts/ingest.py FILE... --profile bboost`
+`uv run scripts/ingest.py FILE... --profile <aws-profile>`
 - Loads config (database URL, Cloudflare credentials) from SSM and the bucket name from the
   stack output, through the profile.
 - Runs `ingest(name, data)` per file and prints its summary or the failure reason; one failed
@@ -237,7 +237,7 @@ answers are EN/PL/RU, sources EN, and Clef's language coverage is unpublished.
 
 - `evals/questions.json`: ~30 questions written against the ingested documents, each with the
   expected document name and a section path prefix (chunk ids change on re-ingest).
-- `uv run scripts/rag_recall.py --profile bboost` runs `search` for each and prints recall@5
+- `uv run scripts/rag_recall.py --profile <aws-profile>` runs `search` for each and prints recall@5
   and MRR. No LLM calls. Run after every ingest or model change.
 - Before `feedback` goes on: the maintainer labels ~30 answers (EN/PL/RU, some deliberately
   ungrounded) and compares with Clef per language; thresholds are set from that. Manual step,
