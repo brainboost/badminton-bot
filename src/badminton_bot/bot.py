@@ -222,15 +222,29 @@ async def show_command(message: Message, command: CommandObject, db: Db) -> None
 RAG_USAGE = "/rag list: ingested documents"
 
 
-def documents_text(docs: list[dict]) -> str:
+PAGE_LIMIT = 3500  # Telegram caps a message at 4096 chars; leave room for the footer
+
+
+def documents_pages(docs: list[dict]) -> list[str]:
+    """One message per PAGE_LIMIT chars, split between documents."""
     if not docs:
-        return "No documents ingested."
-    lines = [
+        return ["No documents ingested."]
+    entries = [
         f"📄 <b>{html.escape(d['title'])}</b> · {d['chunks']} chunks · {d['kind']} · "
         f"{d['language'] or '?'} · {d['created']:%Y-%m-%d}\n<code>{html.escape(d['name'])}</code>"
         for d in docs
     ]
-    return "\n\n".join(lines)
+    pages = [""]
+    for e in entries:
+        if pages[-1] and len(pages[-1]) + len(e) + 2 > PAGE_LIMIT:
+            pages.append("")
+        pages[-1] += ("\n\n" if pages[-1] else "") + e
+    if len(pages) > 1:
+        pages = [
+            f"{p}\n\n<i>{i}/{len(pages)} · {len(docs)} documents</i>"
+            for i, p in enumerate(pages, 1)
+        ]
+    return pages
 
 
 @router.message(Command("rag"))
@@ -241,7 +255,8 @@ async def rag_command(
     if not (message.from_user and message.from_user.id in admin_ids):
         return
     if (command.args or "").split()[:1] == ["list"]:
-        await message.answer(documents_text(await db.documents()))
+        for page in documents_pages(await db.documents()):
+            await message.answer(page)
     else:
         await message.answer(RAG_USAGE)
 

@@ -548,3 +548,22 @@ async def test_rag_silent_for_non_admin_usage_for_unknown_sub():
     await bot.rag_command(msg, NS(args=None), DocsDb([]), admin_ids=frozenset({5}))
     await bot.rag_command(msg, NS(args="list"), DocsDb([]), admin_ids=frozenset({5}))
     assert [a[0] for a in msg.answers] == [bot.RAG_USAGE, "No documents ingested."]
+
+
+def test_documents_pages_split_under_telegram_limit():
+    from datetime import datetime
+
+    from badminton_bot.bot import PAGE_LIMIT, documents_pages
+
+    doc = {
+        "name": "n" * 100,
+        "title": "t" * 100,
+        "kind": "structured",
+        "language": "en",
+        "chunks": 3,
+        "created": datetime(2026, 11, 29),
+    }
+    pages = documents_pages([doc] * 60)
+    assert len(pages) > 1 and all(len(p) < 4096 for p in pages)
+    assert max(len(p) for p in pages) < PAGE_LIMIT + 100
+    assert documents_pages([]) == ["No documents ingested."]
