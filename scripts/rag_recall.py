@@ -12,7 +12,7 @@ from pathlib import Path
 
 import boto3
 
-from badminton_bot import cloudflare, config
+from badminton_bot import cloudflare, config, liquid
 from badminton_bot.db import Db
 from badminton_bot.rag.retrieve import rank, recall_summary, search
 
@@ -30,7 +30,7 @@ async def main() -> int:
     try:
         for q in questions:
             r = rank(
-                (await search(db, workers, q["question"], "other")).hits,
+                (await search(db, workers, q["question"], "other", liquid.reranker(cfg))).hits,
                 q["document"],
                 q["section"],
             )

@@ -78,3 +78,20 @@ def test_poll_chat_id(monkeypatch):
 def test_admin_ids_parsed(monkeypatch):
     assert _load_with(monkeypatch, {}).admin_ids == frozenset()
     assert _load_with(monkeypatch, {"admin_ids": "123, 456,x"}).admin_ids == {123, 456}
+
+
+def test_cloudflare_fallbacks_in_order_skipping_incomplete_pairs(monkeypatch):
+    extra = {
+        "cloudflare_account_id_1": "a1",
+        "cloudflare_api_token_1": "t1",
+        "cloudflare_account_id_2": "a2",  # no token: skipped
+        "cloudflare_account_id_3": "a3",
+        "cloudflare_api_token_3": "t3",
+    }
+    assert _load_with(monkeypatch, extra).cloudflare_fallbacks == (("a1", "t1"), ("a3", "t3"))
+    assert _load_with(monkeypatch, {}).cloudflare_fallbacks == ()
+
+
+def test_liquid_api_key_optional(monkeypatch):
+    assert _load_with(monkeypatch, {}).liquid_api_key == ""
+    assert _load_with(monkeypatch, {"liquid_api_key": "lq"}).liquid_api_key == "lq"

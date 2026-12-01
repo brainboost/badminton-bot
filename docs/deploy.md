@@ -38,6 +38,19 @@ Deploying does **not** move the bot: Telegram keeps sending updates wherever the
    aws ssm put-parameter --region eu-central-1 --type SecureString --name /badminton-bot/cloudflare_api_token --value "<Workers AI token>"
    aws ssm put-parameter --region eu-central-1 --type String --name /badminton-bot/rag_eval --value log
    ```
+   **Fallback Cloudflare accounts** (optional): the free allowance is 10,000 neurons per account
+   per day (resets 00:00 UTC). Add `cloudflare_account_id_1` + `cloudflare_api_token_1` (then `_2`
+   ... up to `_5`, same types as above); when the account before runs out (error 4006) the next one
+   is used, and the empty one is skipped for the rest of the UTC day. An incomplete pair is
+   ignored. Applies on the next cold start or a redeploy. Scripts (`ingest.py`, `rag_recall.py`)
+   use the same logic. Mind each account's own plan before relying on it.
+
+   **Reranker** (optional): `aws ssm put-parameter --region eu-central-1 --type SecureString --name /badminton-bot/liquid_api_key --value "<Liquid AI key>"`.
+   Search then reranks the whole fused pool (~30 chunks) with Liquid's `d1.2-ultra` decision model,
+   one call per passage (about $0.0007 per search). Queries and public passage text go to Liquid.
+   Without the key, or when it fails, search keeps the fused order. Applies on the next cold start
+   or a redeploy.
+
    `rag_eval` is `off`, `log` (default: judge every RAG answer, store scores in `rag_evals`) or
    `feedback` (also rewrite/flag low-confidence answers). Changes apply on the next Lambda cold
    start or a redeploy. Keep `log` until the judge check is done.
@@ -136,7 +149,7 @@ Baseline (2026-11-02, BWF Laws 4.1 v5.0 + Vocabulary 4.1.5 v7.0, 42 questions in
 MRR 0.86. (2026-11-30: the 5 PL/RU questions are now their English translations, because the model
 translates the query before `search_knowledge` and the recall check has no LLM; `document` is a
 file-name stem, so a `--replace`d edition still counts; 33 documents in the base: recall@5 0.98 ·
-MRR 0.87.)
+MRR 0.87. 2026-12-01: Liquid `d1.2-ultra` reranker on the whole fused pool instead of bge blended into the top 20: recall@5 1.00 · MRR 0.99, recall@1 0.96.)
 MRR fell because Laws questions (29-all, intervals, change of ends) now also match the
 Alternative Laws, which sometimes rank first; both reach the model, which must show both.
 

@@ -51,6 +51,7 @@ class ChatDeps:
     db: Any  # Db; Any keeps the tools testable with a fake
     user_id: int
     workers: Any = None  # cloudflare.Workers; None = knowledge search off
+    reranker: Any = None  # liquid.Liquid; None = fused order, no relevance scores
     retrievals: list = field(default_factory=list)
 
 
@@ -138,7 +139,7 @@ async def search_knowledge(
     """Search the club's documents: badminton rules, BWF regulations, technique, equipment.
     Use topic "rules" for rules and regulations, "other" for everything else."""
     try:
-        r = await retrieve.search(run.deps.db, run.deps.workers, query, topic)
+        r = await retrieve.search(run.deps.db, run.deps.workers, query, topic, run.deps.reranker)
     except Exception:  # e.g. Neon down: answer by the policy rather than not at all
         log.warning("knowledge search failed", exc_info=True)
         return SEARCH_UNAVAILABLE

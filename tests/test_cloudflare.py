@@ -95,17 +95,6 @@ async def test_embed_query_sends_instruction(monkeypatch):
     }
 
 
-async def test_rerank_aligns_by_id(monkeypatch):
-    # Out-of-order ids; the 0-1 scores come straight from the API (recorded in cf_rerank.json).
-    body = fixture("cf_rerank.json")
-    body["result"]["response"].reverse()
-    seen = serve(monkeypatch, lambda req: httpx.Response(200, json=body))
-    scores = await W.rerank("service fault", ["relevant", "irrelevant"])
-    assert scores[0] > 0.9 and scores[1] < 0.1
-    assert all(0 < s < 1 for s in scores)
-    assert json.loads(seen[0].content)["contexts"] == [{"text": "relevant"}, {"text": "irrelevant"}]
-
-
 QUESTIONS = {
     "quality": {
         "type": "score",
@@ -186,7 +175,55 @@ async def test_live_models_respond():
     w = Workers(get("cloudflare_account_id"), get("cloudflare_api_token"))
     assert len(await w.embed_documents(["shuttle"])) == 1
     assert len(await w.embed_query("service fault")) == 1024
-    assert len(await w.rerank("service fault", ["a", "b"])) == 2
     out = await w.score({"a": "b"}, QUESTIONS)
     assert 0 <= out["quality"] <= 1 and isinstance(out["refused"], bool)
     assert isinstance(await w.chat_json('Reply {"ok": true}'), dict)
+
+
+QUOTA = {"success": False, "errors": [{"code": 4006, "message": "daily allocation used up"}]}
+OK = {"success": True, "result": {"data": [[0.0]]}}
+
+
+@pytest.fixture(autouse=True)
+def _fresh_quota_state():
+    cloudflare._exhausted.clear()
+    yield
+    cloudflare._exhausted.clear()
+
+
+def by_account(statuses: dict[str, tuple[int, dict]]):
+    def handler(req):
+        account = str(req.url).split("/accounts/")[1].split("/")[0]
+        status, body = statuses[account]
+        return httpx.Response(status, json=body)
+
+    return handler
+
+
+async def test_switches_to_the_fallback_account_when_the_daily_quota_is_gone(monkeypatch):
+    seen = serve(monkeypatch, by_account({"a": (429, QUOTA), "b": (200, OK)}))
+    w = Workers("a", "ta", fallbacks=(("b", "tb"),))
+    assert await w.embed_query("q") == [0.0]
+    assert [r.headers["Authorization"] for r in seen] == ["Bearer ta", "Bearer tb"]
+    await w.embed_query("q")  # the empty account is remembered for the day, not retried
+    assert [r.headers["Authorization"] for r in seen[2:]] == ["Bearer tb"]
+
+
+async def test_capacity_errors_do_not_switch_accounts(monkeypatch):
+    busy = {
+        "success": False,
+        "errors": [{"code": 3040, "message": "Capacity temporarily exceeded"}],
+    }
+    seen = serve(monkeypatch, by_account({"a": (429, busy), "b": (200, OK)}))
+    with pytest.raises(CloudflareError) as e:
+        await Workers("a", "ta", fallbacks=(("b", "tb"),)).embed_query("q")
+    assert not isinstance(e.value, cloudflare.QuotaExceeded) and len(seen) == 1
+
+
+async def test_quota_error_when_every_account_is_empty(monkeypatch):
+    serve(monkeypatch, by_account({"a": (429, QUOTA), "b": (429, QUOTA)}))
+    w = Workers("a", "ta", fallbacks=(("b", "tb"),))
+    with pytest.raises(cloudflare.QuotaExceeded):
+        await w.embed_query("q")
+    with pytest.raises(cloudflare.QuotaExceeded):  # no HTTP calls left to make
+        await w.embed_query("q")

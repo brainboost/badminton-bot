@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 
 import boto3
 
-from . import cloudflare, config, dates, history, polls, schedule, telegram, twojtenis
+from . import cloudflare, config, dates, history, liquid, polls, schedule, telegram, twojtenis
 from .db import Db
 from .rag import evals
 
@@ -99,6 +99,7 @@ async def _work(update: dict) -> None:
             database_url=cfg.database_url,
             llm_model=llm.model(cfg.openrouter_api_key),
             workers=cloudflare.workers(cfg),
+            reranker=liquid.reranker(cfg),
             rag_eval=cfg.rag_eval,
             rag_debug=cfg.rag_debug,
             admin_ids=cfg.admin_ids,

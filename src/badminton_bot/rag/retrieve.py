@@ -1,4 +1,4 @@
-"""Hybrid retrieval for the chat tool: embed, fuse (BM25 + vector), blend in the reranker."""
+"""Hybrid retrieval for the chat tool: embed, fuse (BM25 + vector), rerank."""
 
 import logging
 from dataclasses import dataclass
@@ -7,7 +7,7 @@ from ..cloudflare import EMBED_MODEL
 
 log = logging.getLogger(__name__)
 
-CANDIDATES = 20
+CANDIDATES = 20  # depth of each of the two lists
 TOP = 5
 CONTEXT_MIN = 0.5  # below this relevance the passages probably don't answer the question
 
@@ -36,34 +36,33 @@ class Retrieval:
     hits: list[Hit]
 
 
-async def search(db, workers, query: str, topic: str) -> Retrieval:
+async def search(db, workers, query: str, topic: str, reranker=None) -> Retrieval:
     try:
         embedding = await workers.embed_query(query)
     except Exception:  # ponytail: any Cloudflare failure degrades to BM25 only
         log.warning("embedding the query failed; BM25 only", exc_info=True)
         embedding = None
+    # CANDIDATES deep per list; the pool is both lists whole (a chunk 15th in one list must not be
+    # cut by the fusion: "shuttle falls apart" was 26th fused and the reranker's clear winner).
     rows = await db.hybrid_search(query, embedding, EMBED_MODEL, limit=CANDIDATES)
     if not rows:
         return Retrieval(query, topic, [])
-    try:
-        texts = [passage(r["title"], r["section"], r["context"], r["text"]) for r in rows]
-        scores: list[float | None] = list(await workers.rerank(query, texts))
-        if len(scores) != len(rows):
-            raise ValueError(f"rerank returned {len(scores)} scores for {len(rows)} passages")
-    except Exception:
-        log.warning("rerank failed; fused order", exc_info=True)
-        scores = [None] * len(rows)
+    scores: list[float | None] = [None] * len(rows)
+    if reranker:
+        try:
+            texts = [passage(r["title"], r["section"], r["context"], r["text"]) for r in rows]
+            scores = list(await reranker.rerank(query, texts))
+            if len(scores) != len(rows):
+                raise ValueError(f"rerank returned {len(scores)} scores for {len(rows)} passages")
+        except Exception:
+            log.warning("rerank failed; fused order", exc_info=True)
+            scores = [None] * len(rows)
     hits = [
         Hit(r["id"], r["document_id"], r["name"], r["title"], r["section"], r["page"], r["text"], s)
         for r, s in zip(rows, scores, strict=True)
     ]
     if scores[0] is not None:
-        # The reranker (512 tokens, EN/ZH) votes, it doesn't decide: RRF of the fused position
-        # and the rerank position (recall@5 0.90 -> 0.95 on evals/questions.json).
-        by_score = sorted(range(len(hits)), key=lambda i: -(hits[i].relevance or 0))
-        rerank_pos = {i: p for p, i in enumerate(by_score)}
-        order = sorted(range(len(hits)), key=lambda i: -(1 / (60 + i) + 1 / (60 + rerank_pos[i])))
-        hits = [hits[i] for i in order]
+        hits.sort(key=lambda h: -(h.relevance or 0))  # stable: ties keep the fused order
     return Retrieval(query, topic, hits[:TOP])
 
 
