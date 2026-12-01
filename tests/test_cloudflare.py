@@ -95,17 +95,6 @@ async def test_embed_query_sends_instruction(monkeypatch):
     }
 
 
-async def test_rerank_aligns_by_id(monkeypatch):
-    # Out-of-order ids; the 0-1 scores come straight from the API (recorded in cf_rerank.json).
-    body = fixture("cf_rerank.json")
-    body["result"]["response"].reverse()
-    seen = serve(monkeypatch, lambda req: httpx.Response(200, json=body))
-    scores = await W.rerank("service fault", ["relevant", "irrelevant"])
-    assert scores[0] > 0.9 and scores[1] < 0.1
-    assert all(0 < s < 1 for s in scores)
-    assert json.loads(seen[0].content)["contexts"] == [{"text": "relevant"}, {"text": "irrelevant"}]
-
-
 QUESTIONS = {
     "quality": {
         "type": "score",
@@ -186,7 +175,6 @@ async def test_live_models_respond():
     w = Workers(get("cloudflare_account_id"), get("cloudflare_api_token"))
     assert len(await w.embed_documents(["shuttle"])) == 1
     assert len(await w.embed_query("service fault")) == 1024
-    assert len(await w.rerank("service fault", ["a", "b"])) == 2
     out = await w.score({"a": "b"}, QUESTIONS)
     assert 0 <= out["quality"] <= 1 and isinstance(out["refused"], bool)
     assert isinstance(await w.chat_json('Reply {"ok": true}'), dict)

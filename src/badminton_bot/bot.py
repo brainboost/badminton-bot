@@ -31,7 +31,7 @@ from chatgpt_md_converter import telegram_format
 from pydantic_ai.exceptions import FallbackExceptionGroup
 from pydantic_ai.models import Model
 
-from . import cloudflare, config, dates, history, llm, show
+from . import cloudflare, config, dates, history, liquid, llm, show
 from .db import Db
 from .i18n import LANGS, t
 from .rag import evals
@@ -281,6 +281,7 @@ async def chat(
     db: Db,
     user: dict,
     workers: cloudflare.Workers | None = None,
+    reranker: liquid.Liquid | None = None,
     rag_eval: str = "off",
     rag_debug: bool = False,
 ) -> None:
@@ -295,7 +296,9 @@ async def chat(
         ctx = history.UserContext.empty()
     try:
         async with ChatActionSender.typing(bot=message.bot, chat_id=message.chat.id):
-            deps = llm.ChatDeps(ctx=ctx, db=db, user_id=user["id"], workers=workers)
+            deps = llm.ChatDeps(
+                ctx=ctx, db=db, user_id=user["id"], workers=workers, reranker=reranker
+            )
             asked = time.monotonic()
             result = await llm.answer(
                 text, llm_model, deps, now, rag_eval=rag_eval, started=started
@@ -379,6 +382,7 @@ def bot(token: str) -> Bot:
 
 async def main() -> None:
     account, token = os.environ.get("CLOUDFLARE_ACCOUNT_ID"), os.environ.get("CLOUDFLARE_API_TOKEN")
+    liquid_key = os.environ.get("LIQUID_API_KEY")
     rag_eval = os.environ.get("RAG_EVAL", "log")
     rag_debug = os.environ.get("RAG_DEBUG", "off") == "on"
     admin_ids = config.parse_ids(os.environ.get("ADMIN_IDS", ""))
@@ -387,6 +391,7 @@ async def main() -> None:
         database_url=os.environ["DATABASE_URL"],
         llm_model=llm.model(os.environ.get("OPENROUTER_API_KEY", "")),
         workers=cloudflare.Workers(account, token) if account and token else None,
+        reranker=liquid.Liquid(liquid_key) if liquid_key else None,
         rag_eval=rag_eval if rag_eval in ("off", "log", "feedback") else "log",
         rag_debug=rag_debug,
         admin_ids=admin_ids,

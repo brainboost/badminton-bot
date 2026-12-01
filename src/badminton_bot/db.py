@@ -94,7 +94,7 @@ LEFT JOIN vector_ranked v ON v.id = c.id
 LEFT JOIN keyword_ranked k ON k.id = c.id
 WHERE v.id IS NOT NULL OR k.id IS NOT NULL
 ORDER BY rrf DESC, c.id
-LIMIT %(limit)s
+LIMIT %(pool)s
 """
 
 _RAG_EVAL_COLUMNS = (
@@ -284,12 +284,24 @@ class Db:
         return doc_id
 
     async def hybrid_search(
-        self, query: str, embedding: list[float] | None, embed_model: str, limit: int = 20
+        self,
+        query: str,
+        embedding: list[float] | None,
+        embed_model: str,
+        limit: int = 20,
+        pool: int | None = None,
     ) -> list[dict]:
-        """RRF of vector and BM25 rankings, best first. `limit` is the depth of each list."""
+        """RRF of vector and BM25 rankings, best first. `limit` is the depth of each list; `pool`
+        caps the fused rows returned (default: both lists whole, so up to 2 x limit)."""
         cur = await self.conn.execute(
             _HYBRID_SEARCH,
-            {"q": query, "emb": _vector(embedding), "model": embed_model, "limit": limit},
+            {
+                "q": query,
+                "emb": _vector(embedding),
+                "model": embed_model,
+                "limit": limit,
+                "pool": pool or 2 * limit,
+            },
         )
         return await cur.fetchall()
 

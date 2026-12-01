@@ -1,4 +1,4 @@
-"""Cloudflare Workers AI REST client: embeddings, reranker, Clef scorer, JSON chat."""
+"""Cloudflare Workers AI REST client: embeddings, Clef scorer, JSON chat."""
 
 import json
 import logging
@@ -13,7 +13,6 @@ from badminton_bot.config import Config
 log = logging.getLogger(__name__)
 
 EMBED_MODEL = "@cf/qwen/qwen3-embedding-0.6b"
-RERANK_MODEL = "@cf/baai/bge-reranker-base"
 JUDGE_MODEL = "@cf/cloudflare/clef-flash"
 CHAT_MODEL = "@cf/google/gemma-4-26b-a4b-it"
 QUERY_INSTRUCTION = (
@@ -110,16 +109,6 @@ class Workers:
     async def embed_query(self, text: str) -> list[float]:
         res = await self._run(EMBED_MODEL, {"queries": [text], "instruction": QUERY_INSTRUCTION})
         return res["data"][0]
-
-    async def rerank(self, query: str, texts: list[str]) -> list[float]:
-        res = await self._run(
-            RERANK_MODEL, {"query": query, "contexts": [{"text": t} for t in texts]}
-        )
-        # The API already returns probabilities in 0-1 (recorded fixture), so no sigmoid here.
-        scores = [0.0] * len(texts)
-        for item in res["response"]:
-            scores[item["id"]] = item["score"]
-        return scores
 
     async def score(self, state: dict, questions: dict) -> dict[str, float | bool]:
         res = await self._run(

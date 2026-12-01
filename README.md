@@ -45,7 +45,8 @@ flowchart LR
     PL <--> DB
     PL --> TG
     WK -->|answers| TG
-    WK -->|embed · rerank · judge| CF[Cloudflare Workers AI]
+    WK -->|embed · judge| CF[Cloudflare Workers AI]
+    WK -->|rerank| LQ[Liquid AI d1.2-ultra]
     WK -->|chat| LLM[OpenRouter free models<br/>then freellmpool]
     OPS[Maintainer laptop<br/>scripts/ingest.py] --> CF
     OPS --> DS[DeepSeek]
@@ -63,17 +64,17 @@ flowchart LR
 
 ```text
 question ─► model writes an English query ─► embed (Qwen3) ┐
-                                                           ├─► RRF fusion ─► top 20 ─► rerank (bge) ─► blend ─► top 5 ─► answer
+                                                           ├─► RRF fusion ─► pool (~30) ─► rerank (Liquid) ─► top 5 ─► answer
                                              BM25 (lakebase_bm25) ┘
 ```
 
 1. **Chat model decides to search.** `search_knowledge(query, topic)` is a Pydantic AI tool. The model always writes the query in English, because every document is English.
-2. **Hybrid retrieval.** Vector search (Qwen3-Embedding-0.6B, 1024 dimensions, pgvector) and BM25 each return their top 20. They are fused with Reciprocal Rank Fusion.
-3. **Rerank, then blend.** `bge-reranker-base` scores the 20 candidates. Its rank is blended with the fused rank by RRF, so it votes but does not decide (this lifted recall from 0.90 to 0.95).
+2. **Hybrid retrieval.** Vector search (Qwen3-Embedding-0.6B, 1024 dimensions, pgvector) and BM25 each return their top 20. They are fused with Reciprocal Rank Fusion, and the whole union (about 30 chunks) goes to the reranker.
+3. **Rerank.** Liquid's `d1.2-ultra` decision model scores every candidate: one call per passage, "does it answer the query?", returning a probability. Sorting by it replaced the old bge reranker blend (recall@1 0.78 → 0.96). Without a Liquid key, or if the call fails, the fused order is used.
 4. **Answer.** The top 5 chunks go to the chat model with a relevance score. If every score is low, the model is told to say so.
 5. **Live quality check** ("RAG triad"). Clef-flash scores every answer for groundedness and answer relevance, and whether each source was used. Scores (never text) go to the `rag_evals` table. A `feedback` mode can rewrite weak answers.
 
-**Measured retrieval quality:** recall@5 **0.98**, MRR **0.87** on 45 curated questions over 33 ingested documents (`uv run scripts/rag_recall.py`, no LLM calls).
+**Measured retrieval quality:** recall@5 **1.00**, MRR **0.99** on 45 curated questions over 33 ingested documents (`uv run scripts/rag_recall.py`, no LLM calls).
 
 ### Ingesting documents
 ```sh
@@ -88,7 +89,7 @@ It extracts text and tables, chunks by document structure (up to 2000 characters
 |---|---|---|
 | Chat answers | `google/gemma-4-31b-it:free`, `nvidia/nemotron-3-ultra-550b-a55b:free`, `openrouter/free` on OpenRouter, then keyless providers via **freellmpool** | Worker |
 | Embeddings | `@cf/qwen/qwen3-embedding-0.6b` | Cloudflare Workers AI |
-| Reranker | `@cf/baai/bge-reranker-base` | Cloudflare Workers AI |
+| Reranker | `d1.2-ultra` (Liquid AI decision model, optional) | Liquid API |
 | Answer judge | `@cf/cloudflare/clef-flash` (Clef decision model) | Cloudflare Workers AI |
 | Ingest: contexts, outline, classification | `deepseek-v4-pro` (default), `deepseek-flash` or Workers AI `gemma-4-26b-a4b-it` | Your machine |
 | Database | Neon Postgres with `pgvector` and `lakebase_text` (BM25) | Neon, AWS eu-central-1 |
@@ -115,6 +116,7 @@ The chat falls through its list in order, with a 60 s timeout per model. An Open
 | `openrouter_api_key` | no | Enables the OpenRouter free models |
 | `cloudflare_account_id`, `cloudflare_api_token` | no | Enables knowledge search and the judge (without them the bot still chats) |
 | `cloudflare_account_id_1`, `cloudflare_api_token_1` (… up to `_5`) | no | Fallback Cloudflare accounts, used in order when the previous one hits its daily free allowance |
+| `liquid_api_key` | no | Liquid AI key for the reranker; without it search keeps the fused order |
 | `rag_eval` | no | `off`, `log` (default) or `feedback` |
 | `rag_debug` | no | `on` appends scores and sources to every answer |
 | `admin_ids` | no | Comma-separated Telegram ids allowed to use `/rag` and receive poll DMs |
@@ -131,10 +133,11 @@ This is a rough estimate for a small club group (tens of players, a few hundred 
 | Neon Postgres | Free plan, about 1100 chunks plus small tables | $0 |
 | S3 originals | A few hundred MB at most | < $0.1 |
 | OpenRouter / freellmpool | Free models only | $0 |
-| Cloudflare Workers AI | Free allowance of 10,000 neurons a day, shared by search, rerank and judge | $0 inside the allowance |
+| Cloudflare Workers AI | Free allowance of 10,000 neurons a day, shared by search and the judge | $0 inside the allowance |
+| Liquid AI reranker | ≈ 30 passages × a few hundred tokens per search at $0.042 per 1M tokens (measured: $0.0007 a search) | ≈ $0.7 per 1,000 searches |
 | DeepSeek (ingest only) | A few cents per document | One-off, cents |
 
-**Expected total: about $0–2 a month.** The weak point is the Cloudflare free allowance: it is shared, and it can run out on a heavy day (or during evaluation runs), after which search and the judge fail. The bot then degrades (BM25-only search, unjudged answers) instead of going down. Workers Paid removes the limit.
+**Expected total: about $0–2 a month** (the reranker is the one paid component, a few cents at club scale; without a key the bot still works with fused order). The weak point is the Cloudflare free allowance: it is shared, and it can run out on a heavy day (or during evaluation runs), after which search and the judge fail. The bot then degrades (BM25-only search, unjudged answers) instead of going down. Workers Paid removes the limit.
 
 ## Development
 
@@ -168,4 +171,3 @@ More: [`docs/deploy.md`](docs/deploy.md) (runbook), [`docs/superpowers/specs/`](
 ## Roadmap
 - TwojTenis account linking and bookings. The `/register` and `/unreg` texts exist, but the commands are not wired in yet.
 - Move the n8n data and cut the production bot over.
-- Better reranking (a stronger reranker or a decision model is being evaluated).

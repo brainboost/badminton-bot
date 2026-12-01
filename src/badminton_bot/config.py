@@ -14,6 +14,7 @@ _OPTIONAL = (
     "rag_debug",
     "admin_ids",
     "poll_chat_id",
+    "liquid_api_key",
 )
 
 _RAG_EVAL = ("off", "log", "feedback")
@@ -56,6 +57,7 @@ class Config:
     admin_ids: frozenset[int] = frozenset()  # Telegram user ids allowed /rag
     poll_chat_id: int = 0  # group chat for the weekly poll; 0 = not configured
     cloudflare_fallbacks: tuple[tuple[str, str], ...] = ()  # (account id, token), in order
+    liquid_api_key: str = ""  # reranker; without it search keeps the fused order
 
 
 def _fallbacks(values: dict[str, str]) -> tuple[tuple[str, str], ...]:
@@ -88,4 +90,5 @@ def load() -> Config:
         admin_ids=parse_ids(values.get("admin_ids", "")),
         poll_chat_id=_int_or_zero(values.get("poll_chat_id", "")),
         cloudflare_fallbacks=_fallbacks(values),
+        liquid_api_key=values.get("liquid_api_key", ""),
     )

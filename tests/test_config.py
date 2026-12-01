@@ -90,3 +90,8 @@ def test_cloudflare_fallbacks_in_order_skipping_incomplete_pairs(monkeypatch):
     }
     assert _load_with(monkeypatch, extra).cloudflare_fallbacks == (("a1", "t1"), ("a3", "t3"))
     assert _load_with(monkeypatch, {}).cloudflare_fallbacks == ()
+
+
+def test_liquid_api_key_optional(monkeypatch):
+    assert _load_with(monkeypatch, {}).liquid_api_key == ""
+    assert _load_with(monkeypatch, {"liquid_api_key": "lq"}).liquid_api_key == "lq"
