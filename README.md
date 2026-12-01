@@ -114,6 +114,7 @@ The chat falls through its list in order, with a 60 s timeout per model. An Open
 | `bot_token`, `webhook_secret`, `database_url` | yes | Telegram token, webhook secret token, pooled Neon URL |
 | `openrouter_api_key` | no | Enables the OpenRouter free models |
 | `cloudflare_account_id`, `cloudflare_api_token` | no | Enables knowledge search and the judge (without them the bot still chats) |
+| `cloudflare_account_id_1`, `cloudflare_api_token_1` (… up to `_5`) | no | Fallback Cloudflare accounts, used in order when the previous one hits its daily free allowance |
 | `rag_eval` | no | `off`, `log` (default) or `feedback` |
 | `rag_debug` | no | `on` appends scores and sources to every answer |
 | `admin_ids` | no | Comma-separated Telegram ids allowed to use `/rag` and receive poll DMs |

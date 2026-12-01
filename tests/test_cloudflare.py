@@ -190,3 +190,52 @@ async def test_live_models_respond():
     out = await w.score({"a": "b"}, QUESTIONS)
     assert 0 <= out["quality"] <= 1 and isinstance(out["refused"], bool)
     assert isinstance(await w.chat_json('Reply {"ok": true}'), dict)
+
+
+QUOTA = {"success": False, "errors": [{"code": 4006, "message": "daily allocation used up"}]}
+OK = {"success": True, "result": {"data": [[0.0]]}}
+
+
+@pytest.fixture(autouse=True)
+def _fresh_quota_state():
+    cloudflare._exhausted.clear()
+    yield
+    cloudflare._exhausted.clear()
+
+
+def by_account(statuses: dict[str, tuple[int, dict]]):
+    def handler(req):
+        account = str(req.url).split("/accounts/")[1].split("/")[0]
+        status, body = statuses[account]
+        return httpx.Response(status, json=body)
+
+    return handler
+
+
+async def test_switches_to_the_fallback_account_when_the_daily_quota_is_gone(monkeypatch):
+    seen = serve(monkeypatch, by_account({"a": (429, QUOTA), "b": (200, OK)}))
+    w = Workers("a", "ta", fallbacks=(("b", "tb"),))
+    assert await w.embed_query("q") == [0.0]
+    assert [r.headers["Authorization"] for r in seen] == ["Bearer ta", "Bearer tb"]
+    await w.embed_query("q")  # the empty account is remembered for the day, not retried
+    assert [r.headers["Authorization"] for r in seen[2:]] == ["Bearer tb"]
+
+
+async def test_capacity_errors_do_not_switch_accounts(monkeypatch):
+    busy = {
+        "success": False,
+        "errors": [{"code": 3040, "message": "Capacity temporarily exceeded"}],
+    }
+    seen = serve(monkeypatch, by_account({"a": (429, busy), "b": (200, OK)}))
+    with pytest.raises(CloudflareError) as e:
+        await Workers("a", "ta", fallbacks=(("b", "tb"),)).embed_query("q")
+    assert not isinstance(e.value, cloudflare.QuotaExceeded) and len(seen) == 1
+
+
+async def test_quota_error_when_every_account_is_empty(monkeypatch):
+    serve(monkeypatch, by_account({"a": (429, QUOTA), "b": (429, QUOTA)}))
+    w = Workers("a", "ta", fallbacks=(("b", "tb"),))
+    with pytest.raises(cloudflare.QuotaExceeded):
+        await w.embed_query("q")
+    with pytest.raises(cloudflare.QuotaExceeded):  # no HTTP calls left to make
+        await w.embed_query("q")

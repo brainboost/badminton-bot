@@ -38,6 +38,13 @@ Deploying does **not** move the bot: Telegram keeps sending updates wherever the
    aws ssm put-parameter --region eu-central-1 --type SecureString --name /badminton-bot/cloudflare_api_token --value "<Workers AI token>"
    aws ssm put-parameter --region eu-central-1 --type String --name /badminton-bot/rag_eval --value log
    ```
+   **Fallback Cloudflare accounts** (optional): the free allowance is 10,000 neurons per account
+   per day (resets 00:00 UTC). Add `cloudflare_account_id_1` + `cloudflare_api_token_1` (then `_2`
+   ... up to `_5`, same types as above); when the account before runs out (error 4006) the next one
+   is used, and the empty one is skipped for the rest of the UTC day. An incomplete pair is
+   ignored. Applies on the next cold start or a redeploy. Scripts (`ingest.py`, `rag_recall.py`)
+   use the same logic. Mind each account's own plan before relying on it.
+
    `rag_eval` is `off`, `log` (default: judge every RAG answer, store scores in `rag_evals`) or
    `feedback` (also rewrite/flag low-confidence answers). Changes apply on the next Lambda cold
    start or a redeploy. Keep `log` until the judge check is done.

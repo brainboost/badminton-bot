@@ -1,12 +1,16 @@
 """Cloudflare Workers AI REST client: embeddings, reranker, Clef scorer, JSON chat."""
 
 import json
+import logging
 from dataclasses import dataclass, field
+from datetime import UTC, date, datetime
 from typing import Any
 
 import httpx
 
 from badminton_bot.config import Config
+
+log = logging.getLogger(__name__)
 
 EMBED_MODEL = "@cf/qwen/qwen3-embedding-0.6b"
 RERANK_MODEL = "@cf/baai/bge-reranker-base"
@@ -28,23 +32,57 @@ class CloudflareError(Exception):
     pass
 
 
+class QuotaExceeded(CloudflareError):
+    """The account's daily free allowance (10,000 neurons, resets 00:00 UTC) is used up."""
+
+
+QUOTA_CODE = 4006
+# account id -> the UTC day its allowance ran out. Per process (a warm Lambda): a cold start finds
+# out again with one failed call per account.
+_exhausted: dict[str, date] = {}
+
+
+def _today() -> date:
+    return datetime.now(UTC).date()
+
+
 @dataclass(frozen=True)
 class Workers:
     account_id: str
     token: str = field(repr=False)
+    # (account id, token) pairs tried, in order, once the accounts before them are out of quota.
+    fallbacks: tuple[tuple[str, str], ...] = field(default=(), repr=False)
 
     async def _run(self, model: str, body: dict, timeout: float = 30) -> Any:
-        url = f"https://api.cloudflare.com/client/v4/accounts/{self.account_id}/ai/run/{model}"
+        accounts = ((self.account_id, self.token), *self.fallbacks)
+        today = _today()
+        last: CloudflareError | None = None
+        for account_id, token in accounts:
+            if _exhausted.get(account_id) == today:
+                continue
+            try:
+                return await self._post(account_id, token, model, body, timeout)
+            except QuotaExceeded as e:
+                log.warning("Cloudflare account %s is out of quota for today", account_id)
+                _exhausted[account_id] = today
+                last = e
+        raise last or QuotaExceeded(f"{model}: every Cloudflare account is out of quota today")
+
+    async def _post(self, account_id: str, token: str, model: str, body: dict, timeout: float):
+        url = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model}"
         # A new client per call: its connections belong to the current event loop (see llm.py).
         async with httpx.AsyncClient(timeout=timeout, transport=_transport) as client:
             try:
                 resp = await client.post(
-                    url, json=body, headers={"Authorization": f"Bearer {self.token}"}
+                    url, json=body, headers={"Authorization": f"Bearer {token}"}
                 )
                 resp.raise_for_status()
             except httpx.HTTPStatusError as e:
                 # The status line alone ("400 Bad Request") hides why; Cloudflare says in the body.
-                raise CloudflareError(f"{model}: {e} {e.response.text[:500]}") from e
+                detail = f"{model}: {e} {e.response.text[:500]}"
+                if e.response.status_code == 429 and f'"code":{QUOTA_CODE}' in e.response.text:
+                    raise QuotaExceeded(detail) from e
+                raise CloudflareError(detail) from e
             except httpx.HTTPError as e:
                 raise CloudflareError(f"{model}: {e}") from e
         data = resp.json()
@@ -120,4 +158,6 @@ class Workers:
 def workers(cfg: Config) -> Workers | None:
     if not (cfg.cloudflare_account_id and cfg.cloudflare_api_token):
         return None
-    return Workers(cfg.cloudflare_account_id, cfg.cloudflare_api_token)
+    return Workers(
+        cfg.cloudflare_account_id, cfg.cloudflare_api_token, fallbacks=cfg.cloudflare_fallbacks
+    )

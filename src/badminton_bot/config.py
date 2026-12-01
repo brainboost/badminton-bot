@@ -17,6 +17,16 @@ _OPTIONAL = (
 )
 
 _RAG_EVAL = ("off", "log", "feedback")
+# cloudflare_account_id_1 / cloudflare_api_token_1 ... _N: accounts to switch to when the one
+# before runs out of its daily allowance. A fixed probe (not a path query) keeps the Lambda's IAM
+# policy at ssm:GetParameters.
+MAX_FALLBACKS = 5
+_FALLBACK_NAMES = tuple(
+    f"cloudflare_{kind}_{i}"
+    for i in range(1, MAX_FALLBACKS + 1)
+    for kind in ("account_id", "api_token")
+)
+_SSM_BATCH = 10  # GetParameters takes at most 10 names
 
 
 def parse_ids(value: str) -> frozenset[int]:
@@ -45,15 +55,26 @@ class Config:
     rag_debug: bool = False  # "on": scores + sources tagline under answers (debugging only)
     admin_ids: frozenset[int] = frozenset()  # Telegram user ids allowed /rag
     poll_chat_id: int = 0  # group chat for the weekly poll; 0 = not configured
+    cloudflare_fallbacks: tuple[tuple[str, str], ...] = ()  # (account id, token), in order
+
+
+def _fallbacks(values: dict[str, str]) -> tuple[tuple[str, str], ...]:
+    pairs = (
+        (values.get(f"cloudflare_account_id_{i}"), values.get(f"cloudflare_api_token_{i}"))
+        for i in range(1, MAX_FALLBACKS + 1)
+    )
+    return tuple((account, token) for account, token in pairs if account and token)
 
 
 @cache
 def load() -> Config:
     prefix = os.environ["SSM_PREFIX"]
-    resp = boto3.client("ssm").get_parameters(
-        Names=[f"{prefix}/{name}" for name in _SECRETS + _OPTIONAL], WithDecryption=True
-    )
-    values = {p["Name"].rsplit("/", 1)[1]: p["Value"] for p in resp["Parameters"]}
+    ssm = boto3.client("ssm")
+    names = [f"{prefix}/{name}" for name in _SECRETS + _OPTIONAL + _FALLBACK_NAMES]
+    values = {}
+    for i in range(0, len(names), _SSM_BATCH):
+        resp = ssm.get_parameters(Names=names[i : i + _SSM_BATCH], WithDecryption=True)
+        values |= {p["Name"].rsplit("/", 1)[1]: p["Value"] for p in resp["Parameters"]}
     if missing := set(_SECRETS) - values.keys():
         raise KeyError(f"missing SSM parameters: {sorted(missing)}")
     return Config(
@@ -66,4 +87,5 @@ def load() -> Config:
         rag_debug=values.get("rag_debug", "off") == "on",
         admin_ids=parse_ids(values.get("admin_ids", "")),
         poll_chat_id=_int_or_zero(values.get("poll_chat_id", "")),
+        cloudflare_fallbacks=_fallbacks(values),
     )
