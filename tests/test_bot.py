@@ -567,3 +567,14 @@ def test_documents_pages_split_under_telegram_limit():
     assert len(pages) > 1 and all(len(p) < 4096 for p in pages)
     assert max(len(p) for p in pages) < PAGE_LIMIT + 100
     assert documents_pages([]) == ["No documents ingested."]
+
+
+def test_to_html_fixes_nested_bold_italic_and_tables():
+    from badminton_bot.bot import to_html
+
+    out = to_html(
+        "***let*** replay\n\n| Doc | Law |\n|---|---|\n| **v5** | 14.2.4 |\n\n**Result:** ok"
+    )
+    assert "<b>let</b>" in out and "<i>" not in out
+    assert "|" not in out and "• <b>v5</b> · 14.2.4" in out
+    assert "<b>Result:</b> ok" in out

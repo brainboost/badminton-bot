@@ -10,6 +10,7 @@ import asyncio
 import html
 import logging
 import os
+import re
 import sys
 import time
 from datetime import UTC, datetime
@@ -38,6 +39,27 @@ from .rag import evals
 
 log = logging.getLogger(__name__)
 router = Router()
+
+
+def to_html(text: str) -> str:
+    """Model Markdown to Telegram HTML. Telegram has no tables, and `***x***` makes the converter
+    nest tags wrongly (`<b><i></b></i>`, which Telegram rejects), so fix both first."""
+    text = re.sub(r"\*{3}(.+?)\*{3}", r"**\1**", text)
+    out, header = [], None
+    for line in text.split("\n"):
+        s = line.strip()
+        if not (s.startswith("|") and s.endswith("|")):
+            out.append(line)
+            header = None
+            continue
+        cells = [c.strip() for c in s.strip("|").split("|")]
+        if all(re.fullmatch(r":?-{2,}:?", c) for c in cells):  # the |---|---| separator
+            continue
+        if header is None:
+            header = cells
+        else:
+            out.append("• " + " · ".join(c for c in cells if c))
+    return telegram_format("\n".join(out))
 
 
 def lang_of(user: User | None) -> str:
@@ -331,7 +353,7 @@ async def chat(
     # Models write Markdown whatever we ask; convert it to Telegram HTML (escapes "<" and "&").
     # ponytail: no splitting past Telegram's 4096 chars; max_tokens keeps replies under it
     try:
-        await message.reply(telegram_format(shown))
+        await message.reply(to_html(shown))
     except TelegramBadRequest:  # HTML the converter got wrong: show the raw text instead
         await message.reply(shown, parse_mode=None)
     try:
