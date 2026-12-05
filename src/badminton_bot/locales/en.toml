@@ -1,10 +1,13 @@
 start = """🏸 Hi, {name}!
-I help our badminton group at Błonia Sport (Kraków): court availability now, bookings soon.
+I help our badminton group at Błonia Sport (Kraków): court availability and bookings.
 Send /help to see what I can do."""
 help = """<b>Commands</b>
 /show [date] — court availability (today, tomorrow, Friday, 25.10, 2026-10-25)
 /register — connect your TwojTenis account (needed for bookings)
 /unreg — disconnect TwojTenis and delete the stored token
+/list — your court bookings
+/book — book courts: /book fri 18:00-20:00 1 2
+/delete — cancel a booking: /delete &lt;id from /list&gt;
 /memory — what I remember about you
 /forgetme — erase it
 /help — this message"""
@@ -47,3 +50,28 @@ Saved messages and commands: {count}
 /forgetme erases all of it."""
 memory_off = "🧠 I don't keep any memory for you."
 forgot = "🗑 Done: your history, name and level are erased and memory is off."
+not_registered = "🔐 TwojTenis is not connected (a connection lasts 24 hours). Send /register."
+list_title = "<b>📋 Your bookings, next 90 days</b>"
+list_footer = "<i>To cancel one: /delete &lt;id&gt;</i>"
+list_empty = "📭 No bookings in the next 90 days."
+book_usage = """🤔 Use: /book &lt;date&gt; &lt;from&gt;-&lt;to&gt; &lt;court&gt;…
+Example: /book fri 18:00-20:00 1 2
+Times are on the hour or half hour, in the future."""
+book_no_court = "🤷 There is no badminton court {court}. See /show."
+book_taken = "❌ {court} is taken or closed for part of that time. See /show."
+confirm_book = """<b>Book these courts?</b>
+{items}"""
+confirm_delete = """<b>Cancel this booking?</b>
+{items}"""
+cancel_until = "<i>TwojTenis allows cancelling until {time}.</i>"
+btn_confirm = "✅ Confirm"
+btn_cancel = "❌ Keep as is"
+cancelled = "👌 Nothing was changed."
+book_ok = """✅ <b>Booked</b>
+{items}"""
+delete_ok = """🗑 <b>Booking cancelled</b>
+{items}"""
+delete_usage = "🤔 Use: /delete &lt;id&gt;. /list shows the ids."
+delete_not_found = "🤷 No booking with id {id} in the next 90 days. See /list."
+twojtenis_unavailable = "⚠️ TwojTenis didn't answer. Check /list before trying again: the change may have gone through."
+twojtenis_error = "⚠️ TwojTenis refused: {reason}"

@@ -94,3 +94,14 @@ def test_stack():
         {"PublicAccessBlockConfiguration": Match.object_like({"BlockPublicAcls": True})},
     )
     template.has_output("KnowledgeBucket", {})
+    template.has_resource_properties(
+        "AWS::DynamoDB::Table",
+        {"TimeToLiveSpecification": {"AttributeName": "expires_at", "Enabled": True}},
+    )
+    template.has_resource_properties(
+        "AWS::Lambda::Function",
+        {
+            "Handler": "badminton_bot.handlers.worker",
+            "Environment": {"Variables": Match.object_like({"TABLE_NAME": Match.any_value()})},
+        },
+    )

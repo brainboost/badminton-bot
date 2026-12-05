@@ -1,10 +1,13 @@
 start = """🏸 Cześć, {name}!
-Pomagam naszej grupie badmintonowej na Błonia Sport (Kraków): dostępność kortów już teraz, rezerwacje wkrótce.
+Pomagam naszej grupie badmintonowej na Błonia Sport (Kraków): dostępność kortów i rezerwacje.
 Wyślij /help, aby zobaczyć, co potrafię."""
 help = """<b>Komendy</b>
 /show [data] — dostępność kortów (dziś, jutro, piątek, 25.10, 2026-10-25)
 /register — połącz konto TwojTenis (potrzebne do rezerwacji)
 /unreg — odłącz TwojTenis i usuń zapisany token
+/list — Twoje rezerwacje kortów
+/book — rezerwacja: /book pt 18:00-20:00 1 2
+/delete — odwołanie: /delete &lt;id z /list&gt;
 /memory — co o Tobie pamiętam
 /forgetme — usuń to
 /help — ta wiadomość"""
@@ -47,3 +50,28 @@ Zapisane wiadomości i komendy: {count}
 /forgetme usuwa to wszystko."""
 memory_off = "🧠 Nie przechowuję o Tobie żadnej pamięci."
 forgot = "🗑 Gotowe: historia, imię i poziom usunięte, pamięć wyłączona."
+not_registered = "🔐 TwojTenis nie jest połączony (połączenie trwa 24 godziny). Wyślij /register."
+list_title = "<b>📋 Twoje rezerwacje, najbliższe 90 dni</b>"
+list_footer = "<i>Aby odwołać: /delete &lt;id&gt;</i>"
+list_empty = "📭 Brak rezerwacji w najbliższych 90 dniach."
+book_usage = """🤔 Użycie: /book &lt;data&gt; &lt;od&gt;-&lt;do&gt; &lt;kort&gt;…
+Przykład: /book pt 18:00-20:00 1 2
+Godziny pełne lub połówki, w przyszłości."""
+book_no_court = "🤷 Nie ma kortu do badmintona nr {court}. Zobacz /show."
+book_taken = "❌ {court} jest zajęty lub zamknięty w części tego czasu. Zobacz /show."
+confirm_book = """<b>Zarezerwować te korty?</b>
+{items}"""
+confirm_delete = """<b>Odwołać tę rezerwację?</b>
+{items}"""
+cancel_until = "<i>TwojTenis pozwala odwołać do {time}.</i>"
+btn_confirm = "✅ Potwierdź"
+btn_cancel = "❌ Zostaw"
+cancelled = "👌 Nic nie zmieniono."
+book_ok = """✅ <b>Zarezerwowano</b>
+{items}"""
+delete_ok = """🗑 <b>Rezerwacja odwołana</b>
+{items}"""
+delete_usage = "🤔 Użycie: /delete &lt;id&gt;. Numery id pokazuje /list."
+delete_not_found = "🤷 Brak rezerwacji o id {id} w najbliższych 90 dniach. Zobacz /list."
+twojtenis_unavailable = "⚠️ TwojTenis nie odpowiada. Sprawdź /list przed ponowną próbą: zmiana mogła zostać zapisana."
+twojtenis_error = "⚠️ TwojTenis odmówił: {reason}"

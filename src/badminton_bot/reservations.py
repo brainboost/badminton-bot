@@ -1,0 +1,315 @@
+"""/register, /unreg, /list, /book, /delete. Private chats only.
+
+Booking and cancelling run only from a ✅ button: a single-use pending item in DynamoDB. Neither is
+ever retried.
+"""
+
+import html
+import logging
+import re
+from datetime import date, datetime, time, timedelta
+from urllib.parse import parse_qs, urlsplit
+
+from aiogram import F, Router
+from aiogram.exceptions import TelegramAPIError
+from aiogram.filters import Command, CommandObject
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from twojtenis_mcp.models import ApiErrorException
+
+from . import dates, twojtenis
+from .i18n import lang_of, t
+from .state import State
+
+log = logging.getLogger(__name__)
+router = Router()
+router.message.filter(F.chat.type == "private")
+
+LIST_DAYS = 90  # the library can only cancel bookings this far ahead
+PAGE_LIMIT = 3500
+_TIMES = re.compile(r"(\d{1,2})(?::(\d{2}))?-(\d{1,2})(?::(\d{2}))?")
+
+
+def now() -> datetime:
+    return datetime.now(dates.WARSAW)
+
+
+def _day(iso: str) -> str:
+    return f"{date.fromisoformat(iso[:10]):%a %d.%m.%Y}"
+
+
+def _line(b: dict) -> str:
+    return (
+        f"<b>{_day(b['date'])}</b> {b['start_time'][:5]}–{b['end_time'][:5]} · "
+        f"{html.escape(b['location_name'] or '?')}"
+    )
+
+
+def parse_booking(arg: str, at: datetime) -> tuple[date, time, time, list[int]] | None:
+    """`<date> <from>-<to> <court>...`; None if unreadable, off the half hour or in the past."""
+    words = arg.split()
+    if len(words) < 3 or not (m := _TIMES.fullmatch(words[1])):
+        return None
+    days = dates.parse(words[0], at.date())
+    courts = [w.lstrip("#") for w in words[2:]]
+    if not days or not all(c.isdigit() for c in courts):
+        return None
+    day = days[0]
+    if day < at.date() and re.fullmatch(r"\d{1,2}[./-]\d{1,2}", words[0]):
+        day = day.replace(year=day.year + 1)  # "02.01" said in December
+    try:
+        start = time(int(m[1]), int(m[2] or 0))
+        end = time(int(m[3]), int(m[4] or 0))
+    except ValueError:
+        return None
+    if start >= end or start.minute % 30 or end.minute % 30:
+        return None
+    if datetime.combine(day, start, at.tzinfo) <= at:
+        return None
+    return day, start, end, list(dict.fromkeys(map(int, courts)))
+
+
+async def _token(message: Message, store: State, user_id: int) -> str | None:
+    if token := store.get_token(user_id):
+        return token
+    await message.answer(t("not_registered", lang_of(message.from_user)))
+    return None
+
+
+async def _failed(
+    message: Message, store: State, user_id: int, lang: str, e: ApiErrorException
+) -> None:
+    log.warning("twojtenis call failed: %s %s %s", e.code, e.message, e.details)
+    if e.code == "AUTHENTICATION_REQUIRED":
+        store.delete_token(user_id)
+        await message.answer(t("not_registered", lang))
+    elif e.code == "REQUEST_FAILED" or e.details.get("status", 0) >= 500:
+        # the request may still have reached TwojTenis
+        await message.answer(t("twojtenis_unavailable", lang))
+    else:
+        reason = e.details.get("body") or e.message
+        await message.answer(t("twojtenis_error", lang, reason=html.escape(reason[:200])))
+
+
+async def _bookings(token: str) -> list[dict]:
+    today = now().date()
+    try:
+        found = await twojtenis.reservations_api().get_reservations(
+            access_token=token,
+            from_iso=today.isoformat(),
+            to_iso=(today + timedelta(days=LIST_DAYS)).isoformat(),
+        )
+    except ApiErrorException as e:
+        if e.code != "NO_TECH_GROUP":  # an account that never booked anything
+            raise
+        return []
+    live = [b for b in found if not b.get("is_deleted")]
+    return sorted(live, key=lambda b: (b["date"], b["start_time"], b["location_name"] or ""))
+
+
+async def _ask(
+    message: Message, store: State, user_id: int, command: str, payload: dict, text: str
+) -> None:
+    pending = store.add_pending(
+        user_id=user_id, chat_id=message.chat.id, command=command, payload=payload
+    )
+    lang = lang_of(message.from_user)
+    row = [
+        InlineKeyboardButton(text=t("btn_confirm", lang), callback_data=f"confirm:{pending}"),
+        InlineKeyboardButton(text=t("btn_cancel", lang), callback_data=f"cancel:{pending}"),
+    ]
+    await message.answer(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=[row]))
+
+
+@router.message(Command("register"))
+async def register(message: Message, store: State) -> None:
+    url, verifier, state = twojtenis.login_link()
+    store.put_login(message.from_user.id, verifier=verifier, state=state)
+    await message.answer(
+        t("register_link", lang_of(message.from_user), url=html.escape(url, quote=True))
+    )
+
+
+@router.message(F.text.contains("app.twojtenis.pl") & F.text.contains("code="))
+async def pasted_login(message: Message, store: State) -> None:
+    lang = lang_of(message.from_user)
+    user_id = message.from_user.id
+    try:
+        await message.delete()  # it carries a one-time login code
+    except TelegramAPIError:  # network errors too
+        log.warning("could not delete the login message", exc_info=True)
+    login = store.get_login(user_id)
+    match = re.search(r"https://app\.twojtenis\.pl\S*", message.text)
+    query = parse_qs(urlsplit(match[0]).query) if match else {}
+    if not login or query.get("state") != [login["state"]] or "code" not in query:
+        await message.answer(t("register_failed", lang))
+        return
+    try:
+        token, expires_at = await twojtenis.exchange_code(query["code"][0], login["verifier"])
+    except ApiErrorException as e:
+        log.warning("code exchange failed: %s %s", e.code, e.message)
+        await message.answer(t("register_failed", lang))
+        return
+    store.put_token(user_id, token, expires_at)
+    store.delete_login(user_id)
+    expires = datetime.fromtimestamp(expires_at, dates.WARSAW)
+    await message.answer(t("register_ok", lang, expires=f"{expires:%d.%m %H:%M}"))
+
+
+@router.message(Command("unreg", "unregister"))
+async def unreg(message: Message, store: State) -> None:
+    store.delete_token(message.from_user.id)
+    store.delete_login(message.from_user.id)
+    await message.answer(t("unreg_ok", lang_of(message.from_user)))
+
+
+@router.message(Command("list"))
+async def list_bookings(message: Message, store: State) -> None:
+    lang, user_id = lang_of(message.from_user), message.from_user.id
+    if not (token := await _token(message, store, user_id)):
+        return
+    try:
+        found = await _bookings(token)
+    except ApiErrorException as e:
+        await _failed(message, store, user_id, lang, e)
+        return
+    if not found:
+        await message.answer(t("list_empty", lang))
+        return
+    page = t("list_title", lang)
+    for b in found:
+        entry = f"{_line(b)}\n<code>{html.escape(b['id'])}</code>"
+        if len(page) + len(entry) > PAGE_LIMIT:
+            await message.answer(page)
+            page = ""
+        page += ("\n\n" if page else "") + entry
+    await message.answer(page + "\n\n" + t("list_footer", lang))
+
+
+@router.message(Command("book"))
+async def book(message: Message, command: CommandObject, store: State) -> None:
+    lang, user_id = lang_of(message.from_user), message.from_user.id
+    if not await _token(message, store, user_id):
+        return
+    if not (parsed := parse_booking(command.args or "", now())):
+        await message.answer(t("book_usage", lang))
+        return
+    day, start, end, numbers = parsed
+    try:
+        schedule = await twojtenis.schedule_fetcher()(day)  # live: the cache lags by 30 min
+    except ApiErrorException as e:
+        await _failed(message, store, user_id, lang, e)
+        return
+    by_name = {c["location_name"]: c for c in schedule["data"]["availability"]}
+    hours, courts = int((end.hour * 60 + end.minute - start.hour * 60 - start.minute) / 30), []
+    for number in numbers:
+        if not (court := by_name.get(f"Badminton {number}")):
+            await message.answer(t("book_no_court", lang, court=number))
+            return
+        wanted = [s for s in court["slots"] if f"{start:%H:%M}" <= s["start"][:5] < f"{end:%H:%M}"]
+        # fewer slots than the span means part of it is outside opening hours
+        if len(wanted) != hours or not all(s["available"] for s in wanted):
+            await message.answer(t("book_taken", lang, court=html.escape(court["location_name"])))
+            return
+        courts.append(
+            {
+                "location_id": court["location_id"],
+                "location_name": court["location_name"],
+                "date": day.isoformat(),
+                "start_time": f"{start:%H:%M}",
+                "end_time": f"{end:%H:%M}",
+            }
+        )
+    items = "\n".join(_line(c) for c in courts)
+    await _ask(
+        message, store, user_id, "book", {"courts": courts}, t("confirm_book", lang, items=items)
+    )
+
+
+@router.message(Command("delete"))
+async def delete(message: Message, command: CommandObject, store: State) -> None:
+    lang, user_id = lang_of(message.from_user), message.from_user.id
+    if not (token := await _token(message, store, user_id)):
+        return
+    if not (wanted := (command.args or "").strip()):
+        await message.answer(t("delete_usage", lang))
+        return
+    try:
+        found = next((b for b in await _bookings(token) if b["id"] == wanted), None)
+    except ApiErrorException as e:
+        await _failed(message, store, user_id, lang, e)
+        return
+    if not found:
+        await message.answer(t("delete_not_found", lang, id=html.escape(wanted[:50])))
+        return
+    text = t("confirm_delete", lang, items=_line(found))
+    if deadline := found.get("cancel_until"):
+        when = datetime.fromisoformat(deadline)
+        text += "\n" + t("cancel_until", lang, time=f"{when:%d.%m %H:%M}")
+    await _ask(message, store, user_id, "delete", {"id": wanted, "item": _line(found)}, text)
+
+
+async def _do_book(message: Message, db, token: str, user_id: int, payload: dict, lang: str):
+    result = await twojtenis.reservations_api().make_bulk_reservation(
+        club_id=twojtenis.CLUB_ID, court_bookings=payload["courts"], access_token=token
+    )
+    made = result["reservations"]
+    if not made:  # an empty answer proves nothing either way
+        await message.answer(t("twojtenis_unavailable", lang))
+        return
+    for b in made:
+        try:
+            await db.add_reservation(
+                reservation_id=b["id"],
+                user_id=user_id,
+                club_id=twojtenis.CLUB_ID,
+                location_id=b["location_id"],
+                court=b["location_name"],
+                date=b["date"][:10],
+                time_start=b["start_time"],
+                time_end=b["end_time"],
+            )
+        except Exception:  # booked at TwojTenis regardless: only /show's 🏸 is missing
+            log.exception("saving reservation %s failed", b["id"])
+    lines = [f"{_line(b)}\n<code>{html.escape(b['id'])}</code>" for b in made]
+    await message.answer(t("book_ok", lang, items="\n\n".join(lines)))
+
+
+async def _do_delete(message: Message, db, token: str, payload: dict, lang: str):
+    result = await twojtenis.reservations_api().delete_reservation(
+        booking_id=payload["id"], access_token=token
+    )
+    if not result.get("success"):
+        await message.answer(t("delete_not_found", lang, id=html.escape(payload["id"])))
+        return
+    try:
+        await db.cancel_reservation(payload["id"])
+    except Exception:
+        log.exception("marking reservation %s cancelled failed", payload["id"])
+    await message.answer(t("delete_ok", lang, items=payload["item"]))
+
+
+@router.callback_query(F.data.regexp(r"^(confirm|cancel):[0-9a-f]{32}$"))
+async def confirmation(callback: CallbackQuery, db, store: State) -> None:
+    await callback.answer()
+    action, pending_id = callback.data.split(":")
+    lang, user_id, message = lang_of(callback.from_user), callback.from_user.id, callback.message
+    if not (pending := store.take_pending(pending_id, user_id)):  # atomic: runs at most once
+        await message.answer(t("expired", lang))
+        return
+    try:
+        await message.edit_reply_markup(reply_markup=None)
+    except TelegramAPIError:  # network errors too
+        log.warning("could not remove the buttons", exc_info=True)
+    if action == "cancel":
+        await message.answer(t("cancelled", lang))
+        return
+    if not (token := store.get_token(user_id)):
+        await message.answer(t("not_registered", lang))
+        return
+    try:
+        if pending["command"] == "book":
+            await _do_book(message, db, token, user_id, pending["payload"], lang)
+        else:
+            await _do_delete(message, db, token, pending["payload"], lang)
+    except ApiErrorException as e:
+        await _failed(message, store, user_id, lang, e)

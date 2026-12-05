@@ -3,6 +3,7 @@ from pathlib import Path
 from aws_cdk import CfnOutput, Duration, RemovalPolicy, Stack, TimeZone
 from aws_cdk import aws_cloudwatch as cw
 from aws_cdk import aws_cloudwatch_actions as cw_actions
+from aws_cdk import aws_dynamodb as dynamodb
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_s3 as s3
@@ -97,6 +98,21 @@ class BotStack(Stack):
         worker.configure_async_invoke(retry_attempts=0)
         # freellmpool keeps quota/stats under ~/.config; /tmp is Lambda's only writable path.
         worker.add_environment("HOME", "/tmp")
+
+        # TwojTenis tokens (at most 24 h), pending logins and confirmations; all expire by TTL.
+        table = dynamodb.Table(
+            self,
+            "BotState",
+            partition_key=dynamodb.Attribute(name="pk", type=dynamodb.AttributeType.STRING),
+            sort_key=dynamodb.Attribute(name="sk", type=dynamodb.AttributeType.STRING),
+            time_to_live_attribute="expires_at",
+            billing_mode=dynamodb.BillingMode.PROVISIONED,  # 5/5 is inside the free tier
+            read_capacity=5,
+            write_capacity=5,
+            removal_policy=RemovalPolicy.DESTROY,
+        )
+        table.grant_read_write_data(worker)
+        worker.add_environment("TABLE_NAME", table.table_name)
 
         webhook = function("Webhook", "webhook", 10, memory=256)
         webhook.add_environment("WORKER_FUNCTION", worker.function_name)
