@@ -70,6 +70,13 @@ Deploying does **not** move the bot: Telegram keeps sending updates wherever the
 Confirm the SNS subscription email once. Alarms: 3+ failed refreshes in an hour; any worker,
 webhook or poll-job error. Note the `WebhookUrl` output.
 
+## Court reservations
+`/register /unreg /list /book /delete` need the `BotState` DynamoDB table, created by the stack
+(the worker gets `TABLE_NAME`). No SSM parameters. Each user runs `/register` in a private chat and
+logs in to TwojTenis in their own browser; the token lasts 24 h. Local polling needs
+`TABLE_NAME=<table>` and AWS credentials. Design:
+`docs/superpowers/specs/2026-12-05-reservations-design.md`.
+
 ## Weekly poll
 `PollPost` (Sunday 20:00 Europe/Warsaw) posts the attendance poll for the coming Saturday;
 `PollClose` (Friday 12:00) stops it, adds up the players (a "Yes +1" counts twice) and DMs each

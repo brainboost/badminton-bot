@@ -14,5 +14,11 @@ def t(key: str, lang: str, **fmt) -> str:
     return text.format(**fmt) if fmt else text
 
 
+def lang_of(user) -> str:
+    """The Telegram user's language if we have it, else English."""
+    code = ((user and user.language_code) or "en")[:2]
+    return code if code in LANGS else "en"
+
+
 def placeholders(text: str) -> set[str]:
     return {field for _, field, _, _ in string.Formatter().parse(text) if field}

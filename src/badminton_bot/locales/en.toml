@@ -1,10 +1,13 @@
 start = """🏸 Hi, {name}!
-I help our badminton group at Błonia Sport (Kraków): court availability now, bookings soon.
+I help our badminton group at Błonia Sport (Kraków): court availability and bookings.
 Send /help to see what I can do."""
 help = """<b>Commands</b>
 /show [date] — court availability (today, tomorrow, Friday, 25.10, 2026-10-25)
 /register — connect your TwojTenis account (needed for bookings)
 /unreg — disconnect TwojTenis and delete the stored token
+/list — your court bookings
+/book — book courts: /book fri 18:00-20:00 1 2
+/delete — cancel a booking: /delete &lt;id from /list&gt;
 /memory — what I remember about you
 /forgetme — erase it
 /help — this message"""
@@ -12,7 +15,7 @@ unknown_command = "🤷 Unknown command. Send /help for the list."
 llm_unavailable = "🤖 I can't answer right now: all AI providers are busy. Try again later; commands like /show still work."
 rag_low_confidence = "⚠️ Low confidence: the club's documents only partly support this answer."
 generic_error = "⚠️ Something went wrong. Please try again in a minute."
-expired = "⌛ This button has expired. Please run the command again."
+expired = "⌛ This confirmation has expired or was already used. If you just pressed ✅, the result is on its way; check /list if nothing arrives."
 show_title = "<b>🏸 Courts · {date}</b>"
 show_legend = "✅ free  🏸 bot booking  ❌ taken"
 show_bot_bookings = "<b>📋 Bot bookings:</b>"
@@ -22,12 +25,12 @@ show_ambiguous = "📅 Which date do you mean?"
 show_bad_date = "🤔 I can't read the date \"{arg}\". Try: today, tomorrow, Friday, 25.10 or 2026-10-25."
 register_link = """🔐 <b>Connect TwojTenis</b>
 1. Open <a href="{url}">this login link</a> and log in to TwojTenis (if you are already logged in, it opens TwojTenis right away).
-2. You land on the TwojTenis home page. Copy its address (in Telegram's browser: ⋮ → Copy link).
+2. You land on the TwojTenis home page (ignore its ZALOGUJ button). Copy its address (in Telegram's browser: ⋮ → Copy link).
 3. Paste it here within 15 minutes.
 
-<i>Privacy: I store only a TwojTenis access token, for at most 24 hours, and use it only to manage your court bookings. No password is stored. /unreg deletes it.</i>"""
+<i>Privacy: I store only a TwojTenis access token, use it for at most 24 hours and only to manage your court bookings; the expired copy is removed automatically within a few days. No password is stored. /unreg deletes it at once.</i>"""
 register_ok = "✅ TwojTenis connected until {expires}. After that, run /register again."
-register_failed = "❌ Couldn't connect TwojTenis. The link may have expired or been used already. Run /register for a new one."
+register_failed = "❌ Couldn't connect TwojTenis. Paste the whole address, not just the code. The link may also have expired or been used: run /register for a new one."
 unreg_ok = "🗑 Your TwojTenis token was deleted."
 consent_ask = """🧠 Shall I keep your conversation memory?
 With it I remember today's chat (or our last 5 messages), your recent commands, how you like to be called, your level and your bookings, so I can help you better.
@@ -46,4 +49,37 @@ Bookings: {bookings}
 Saved messages and commands: {count}
 /forgetme erases all of it."""
 memory_off = "🧠 I don't keep any memory for you."
-forgot = "🗑 Done: your history, name and level are erased and memory is off."
+forgot = "🗑 Done: your history, name, level, TwojTenis connection and booking records are erased, and memory is off. Courts booked at TwojTenis stay booked."
+not_registered = "🔐 TwojTenis is not connected (a connection lasts 24 hours). Send /register."
+list_title = "<b>📋 Your bookings, next 90 days</b>"
+list_footer = "<i>To cancel one: /delete &lt;id&gt;</i>"
+list_empty = "📭 No bookings in the next 90 days."
+book_usage = """🤔 Use: /book &lt;date&gt; &lt;from&gt;-&lt;to&gt; &lt;court&gt;… [description]
+Example: /book fri 18:00-20:00 1 2
+Times are on the hour or half hour, in the future.
+Without a description the booking says "4 players" per court; /book fri 18-20 1 6p says "6 players"."""
+book_no_court = "🤷 There is no badminton court {court}. See /show."
+book_taken = "❌ {court} is taken or closed for part of that time. See /show."
+confirm_book = """<b>Book these courts?</b>
+{items}
+Description: {description}"""
+confirm_delete = """<b>Cancel this booking?</b>
+{items}"""
+cancel_until = "<i>TwojTenis allows cancelling until {time}.</i>"
+btn_confirm = "✅ Confirm"
+btn_cancel = "❌ Keep as is"
+cancelled = "👌 Nothing was changed."
+book_ok = """✅ <b>Booked</b>
+{items}"""
+delete_ok = """🗑 <b>Booking cancelled</b>
+{items}"""
+delete_usage = "🤔 Use: /delete &lt;id&gt;. /list shows the ids."
+delete_not_found = "🤷 No booking with id {id} in the next 90 days. See /list."
+twojtenis_unavailable = "⚠️ No clear answer from TwojTenis. Check /list before trying again: the change may have gone through."
+twojtenis_error = "⚠️ TwojTenis refused: {reason}"
+book_no_cancel = "<i>⚠️ It starts in less than 24 hours: TwojTenis will probably not let you cancel it.</i>"
+book_partial = """⚠️ <b>Not confirmed</b>
+{items}
+Check /list."""
+delete_too_late = """⛔ {items}
+Too late to cancel: TwojTenis allowed it until {time}."""

@@ -314,6 +314,9 @@ class ProfileDb(FakeDb):
     async def activity_count(self, user_id):
         return 12
 
+    async def delete_reservations(self, user_id):
+        self.reservations_deleted = [user_id]
+
     async def forget_user(self, user_id):
         self.forgotten.append(user_id)
 
@@ -419,11 +422,24 @@ async def test_memory_without_consent_offers_it_again():
     assert buttons(msg.answers[-1]) == ["consent:yes", "consent:no"]
 
 
+class State:
+    def __init__(self):
+        self.deleted = []
+
+    def delete_token(self, user_id):
+        self.deleted.append("token")
+
+    def delete_login(self, user_id):
+        self.deleted.append("login")
+
+
 async def test_forgetme_wipes_everything():
     db = ProfileDb(memory_consent=True)
     msg = Msg("/forgetme")
-    await bot.forgetme(msg, db=db, user=db.user)
+    store = State()
+    await bot.forgetme(msg, db=db, user=db.user, store=store)
     assert db.forgotten == [5] and "erased" in msg.answers[0][0]
+    assert store.deleted == ["token", "login"] and db.reservations_deleted == [5]
 
 
 async def test_first_private_message_asks_consent_once(llm_says):
@@ -453,7 +469,7 @@ async def test_forgetme_is_not_logged_after_erasing():
     data = {"db": db, "user": dict(db.user)}
 
     async def handler(event, d):
-        await bot.forgetme(event, db=d["db"], user=d["user"])
+        await bot.forgetme(event, db=d["db"], user=d["user"], store=None)
 
     await bot.CommandLog()(handler, msg, data)
     assert db.forgotten == [5] and db.added == []

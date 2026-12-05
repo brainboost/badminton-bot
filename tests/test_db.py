@@ -309,3 +309,30 @@ async def test_weekly_poll_lifecycle(db):
     row = await db.weekly_poll("p", DAY)
     assert (row["closed_at"] is not None, row["players"]) == (True, 9)
     assert await db.weekly_poll("p", DAY + timedelta(days=7)) is None  # other weeks are not it
+
+
+async def test_reservation_add_is_idempotent_and_cancel(db):
+    await db.upsert_user(id=1, chat_id=1, user_name="anna", full_name="Anna", lang="pl")
+    row = dict(
+        reservation_id="r1",
+        user_id=1,
+        club_id="c",
+        location_id="loc1",
+        court="Badminton 1",
+        date="2026-12-08",
+        time_start="08:00:00",
+        time_end="09:00:00",
+    )
+    await db.add_reservation(**row)
+    await db.add_reservation(**row)
+    await db.cancel_reservation("r1")
+    cur = await db.conn.execute("SELECT status FROM reservations")
+    assert [r["status"] for r in await cur.fetchall()] == ["cancelled"]
+    await db.add_reservation(**{**row, "reservation_id": "r2"})
+    await db.add_reservation(**{**row, "reservation_id": "r3"})
+    await db.cancel_missing_reservations(1, date(2026, 12, 1), date(2026, 12, 31), ["r3"])
+    cur = await db.conn.execute("SELECT reservation_id FROM reservations WHERE status = 'active'")
+    assert [r["reservation_id"] for r in await cur.fetchall()] == ["r3"]
+    await db.delete_reservations(1)
+    cur = await db.conn.execute("SELECT 1 FROM reservations")
+    assert await cur.fetchall() == []

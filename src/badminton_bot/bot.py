@@ -3,7 +3,7 @@
 Lambda feeds webhook updates into `dp` (handlers.worker). Local run, long polling:
     uv run python -m badminton_bot.bot
 Env: BOT_TOKEN (use a test bot: polling fails while another bot holds the webhook),
-DATABASE_URL, OPENROUTER_API_KEY (optional).
+DATABASE_URL, OPENROUTER_API_KEY (optional), TABLE_NAME (DynamoDB table; needed for bookings).
 """
 
 import asyncio
@@ -15,6 +15,7 @@ import sys
 import time
 from datetime import UTC, datetime
 
+import boto3
 from aiogram import BaseMiddleware, Bot, Dispatcher, F, Router
 from aiogram.client.default import DefaultBotProperties
 from aiogram.exceptions import TelegramBadRequest
@@ -25,17 +26,17 @@ from aiogram.types import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     Message,
-    User,
 )
 from aiogram.utils.chat_action import ChatActionSender
 from chatgpt_md_converter import telegram_format
 from pydantic_ai.exceptions import FallbackExceptionGroup
 from pydantic_ai.models import Model
 
-from . import cloudflare, config, dates, history, liquid, llm, show
+from . import cloudflare, config, dates, history, liquid, llm, reservations, show
 from .db import Db
-from .i18n import LANGS, t
+from .i18n import lang_of, t
 from .rag import evals
+from .state import State
 
 log = logging.getLogger(__name__)
 router = Router()
@@ -60,11 +61,6 @@ def to_html(text: str) -> str:
         else:
             out.append("• " + " · ".join(c for c in cells if c))
     return telegram_format("\n".join(out))
-
-
-def lang_of(user: User | None) -> str:
-    code = ((user and user.language_code) or "en")[:2]
-    return code if code in LANGS else "en"
 
 
 class DbMiddleware(BaseMiddleware):
@@ -103,6 +99,7 @@ class CommandLog(BaseMiddleware):
 
 
 router.message.middleware(CommandLog())
+reservations.router.message.middleware(CommandLog())
 
 
 def _keyboard(*rows: list[tuple[str, str]]) -> InlineKeyboardMarkup:
@@ -161,7 +158,11 @@ async def memory(message: Message, db: Db, user: dict) -> None:
 
 
 @router.message(Command("forgetme"))
-async def forgetme(message: Message, db: Db, user: dict) -> None:
+async def forgetme(message: Message, db: Db, user: dict, store: State | None = None) -> None:
+    if store:  # None only in local polling without TABLE_NAME
+        store.delete_token(user["id"])
+        store.delete_login(user["id"])
+    await db.delete_reservations(user["id"])  # bookings at TwojTenis stay
     await history.forget(db, user["id"])
     user["memory_consent"] = False  # so CommandLog doesn't store /forgetme itself
     await message.answer(t("forgot", lang_of(message.from_user)))
@@ -395,6 +396,7 @@ async def on_error(event: ErrorEvent) -> None:
 
 dp = Dispatcher()
 dp.update.outer_middleware(DbMiddleware())
+dp.include_router(reservations.router)  # first: a pasted login URL must not reach chat
 dp.include_router(router)
 
 
@@ -408,6 +410,7 @@ async def main() -> None:
     rag_eval = os.environ.get("RAG_EVAL", "log")
     rag_debug = os.environ.get("RAG_DEBUG", "off") == "on"
     admin_ids = config.parse_ids(os.environ.get("ADMIN_IDS", ""))
+    table = os.environ.get("TABLE_NAME")
     await dp.start_polling(
         bot(os.environ["BOT_TOKEN"]),
         database_url=os.environ["DATABASE_URL"],
@@ -417,6 +420,7 @@ async def main() -> None:
         rag_eval=rag_eval if rag_eval in ("off", "log", "feedback") else "log",
         rag_debug=rag_debug,
         admin_ids=admin_ids,
+        store=State(boto3.resource("dynamodb").Table(table)) if table else None,
     )
 
 

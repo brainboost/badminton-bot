@@ -37,6 +37,24 @@ ON CONFLICT (club_id, date, location_id, time_slot) DO UPDATE SET
 """
 
 
+_ADD_RESERVATION = """
+INSERT INTO reservations (reservation_id, user_id, club_id, location_id, court, date,
+                          time_start, time_end)
+VALUES (%(reservation_id)s, %(user_id)s, %(club_id)s, %(location_id)s, %(court)s, %(date)s,
+        %(time_start)s, %(time_end)s)
+ON CONFLICT (reservation_id) DO NOTHING
+"""
+
+_CANCEL_RESERVATION = """
+UPDATE reservations SET status = 'cancelled', updated = now() WHERE reservation_id = %s
+"""
+
+_CANCEL_MISSING = """
+UPDATE reservations SET status = 'cancelled', updated = now()
+WHERE user_id = %s AND status = 'active' AND date BETWEEN %s AND %s
+  AND NOT (reservation_id = ANY(%s::text[]))
+"""
+
 _PROFILE_FIELDS = ("memory_consent", "preferred_name", "level", "onboarding")
 
 _BOOKING_SUMMARY = """
@@ -230,6 +248,22 @@ class Db:
             "SELECT count(*) AS n FROM user_activity WHERE user_id = %s", (user_id,)
         )
         return (await cur.fetchone())["n"]
+
+    async def add_reservation(self, **row) -> None:
+        """Mirror a booking made through the bot (/show marks it 🏸)."""
+        await self.conn.execute(_ADD_RESERVATION, row)
+
+    async def cancel_reservation(self, reservation_id: str) -> None:
+        await self.conn.execute(_CANCEL_RESERVATION, (reservation_id,))
+
+    async def cancel_missing_reservations(
+        self, user_id: int, first: date, last: date, live_ids: list[str]
+    ) -> None:
+        """Mirror cancellations made outside the bot."""
+        await self.conn.execute(_CANCEL_MISSING, (user_id, first, last, live_ids))
+
+    async def delete_reservations(self, user_id: int) -> None:
+        await self.conn.execute("DELETE FROM reservations WHERE user_id = %s", (user_id,))
 
     async def booking_summary(self, user_id: int) -> dict | None:
         """Bookings made through the bot: count and the latest one; None if there are none."""

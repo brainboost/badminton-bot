@@ -14,6 +14,7 @@ import boto3
 from . import cloudflare, config, dates, history, liquid, polls, schedule, telegram, twojtenis
 from .db import Db
 from .rag import evals
+from .state import State
 
 log = logging.getLogger(__name__)
 _mode_logged = False
@@ -103,6 +104,8 @@ async def _work(update: dict) -> None:
             rag_eval=cfg.rag_eval,
             rag_debug=cfg.rag_debug,
             admin_ids=cfg.admin_ids,
+            # not `state`: aiogram uses that name for its FSM context
+            store=State(boto3.resource("dynamodb").Table(cfg.table_name)),
         )
     finally:
         await telegram.session.close()
