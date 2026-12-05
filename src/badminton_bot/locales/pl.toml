@@ -15,7 +15,7 @@ unknown_command = "🤷 Nieznana komenda. Wyślij /help, aby zobaczyć listę."
 llm_unavailable = "🤖 Nie mogę teraz odpowiedzieć: wszyscy dostawcy AI są zajęci. Spróbuj później; komendy, np. /show, nadal działają."
 rag_low_confidence = "⚠️ Niska pewność: dokumenty klubu tylko częściowo potwierdzają tę odpowiedź."
 generic_error = "⚠️ Coś poszło nie tak. Spróbuj ponownie za minutę."
-expired = "⌛ Ten przycisk wygasł. Uruchom komendę ponownie."
+expired = "⌛ To potwierdzenie wygasło lub zostało już użyte. Jeśli właśnie nacisnąłeś ✅, wynik jest w drodze; jeśli nic nie przyjdzie, sprawdź /list."
 show_title = "<b>🏸 Korty · {date}</b>"
 show_legend = "✅ wolny  🏸 rezerwacja bota  ❌ zajęty"
 show_bot_bookings = "<b>📋 Rezerwacje bota:</b>"
@@ -25,12 +25,12 @@ show_ambiguous = "📅 Którą datę masz na myśli?"
 show_bad_date = "🤔 Nie rozumiem daty \"{arg}\". Spróbuj: dziś, jutro, piątek, 25.10 lub 2026-10-25."
 register_link = """🔐 <b>Połącz TwojTenis</b>
 1. Otwórz <a href="{url}">ten link logowania</a> i zaloguj się do TwojTenis (jeśli już jesteś zalogowany, od razu otworzy się TwojTenis).
-2. Trafisz na stronę główną TwojTenis. Skopiuj jej adres (w przeglądarce Telegrama: ⋮ → Kopiuj link).
+2. Trafisz na stronę główną TwojTenis (zignoruj przycisk ZALOGUJ). Skopiuj jej adres (w przeglądarce Telegrama: ⋮ → Kopiuj link).
 3. Wklej go tutaj w ciągu 15 minut.
 
-<i>Prywatność: przechowuję tylko token dostępu TwojTenis, maksymalnie 24 godziny, i używam go wyłącznie do zarządzania Twoimi rezerwacjami kortów. Hasło nie jest przechowywane. /unreg go usuwa.</i>"""
+<i>Prywatność: przechowuję tylko token dostępu TwojTenis, używam go najwyżej 24 godziny i wyłącznie do zarządzania Twoimi rezerwacjami kortów; wygasła kopia jest usuwana automatycznie w ciągu kilku dni. Hasło nie jest przechowywane. /unreg usuwa go od razu.</i>"""
 register_ok = "✅ TwojTenis połączony do {expires}. Potem uruchom ponownie /register."
-register_failed = "❌ Nie udało się połączyć TwojTenis. Link mógł wygasnąć lub zostać już użyty. Uruchom /register, aby dostać nowy."
+register_failed = "❌ Nie udało się połączyć TwojTenis. Wklej cały adres, nie sam kod. Link mógł też wygasnąć lub zostać już użyty: uruchom /register, aby dostać nowy."
 unreg_ok = "🗑 Twój token TwojTenis został usunięty."
 consent_ask = """🧠 Czy mam zapamiętywać nasze rozmowy?
 Wtedy pamiętam dzisiejszą rozmowę (albo 5 ostatnich wiadomości), Twoje ostatnie komendy, jak mam się do Ciebie zwracać, Twój poziom i rezerwacje, żeby lepiej Ci pomagać.
@@ -49,18 +49,20 @@ Rezerwacje: {bookings}
 Zapisane wiadomości i komendy: {count}
 /forgetme usuwa to wszystko."""
 memory_off = "🧠 Nie przechowuję o Tobie żadnej pamięci."
-forgot = "🗑 Gotowe: historia, imię i poziom usunięte, pamięć wyłączona."
+forgot = "🗑 Gotowe: historia, imię, poziom, połączenie z TwojTenis i zapisy rezerwacji usunięte, pamięć wyłączona. Korty zarezerwowane w TwojTenis pozostają zarezerwowane."
 not_registered = "🔐 TwojTenis nie jest połączony (połączenie trwa 24 godziny). Wyślij /register."
 list_title = "<b>📋 Twoje rezerwacje, najbliższe 90 dni</b>"
 list_footer = "<i>Aby odwołać: /delete &lt;id&gt;</i>"
 list_empty = "📭 Brak rezerwacji w najbliższych 90 dniach."
-book_usage = """🤔 Użycie: /book &lt;data&gt; &lt;od&gt;-&lt;do&gt; &lt;kort&gt;…
+book_usage = """🤔 Użycie: /book &lt;data&gt; &lt;od&gt;-&lt;do&gt; &lt;kort&gt;… [opis]
 Przykład: /book pt 18:00-20:00 1 2
-Godziny pełne lub połówki, w przyszłości."""
+Godziny pełne lub połówki, w przyszłości.
+Bez opisu rezerwacja ma „4 players” na kort; /book pt 18-20 1 6p daje „6 players”."""
 book_no_court = "🤷 Nie ma kortu do badmintona nr {court}. Zobacz /show."
 book_taken = "❌ {court} jest zajęty lub zamknięty w części tego czasu. Zobacz /show."
 confirm_book = """<b>Zarezerwować te korty?</b>
-{items}"""
+{items}
+Opis: {description}"""
 confirm_delete = """<b>Odwołać tę rezerwację?</b>
 {items}"""
 cancel_until = "<i>TwojTenis pozwala odwołać do {time}.</i>"
@@ -73,5 +75,11 @@ delete_ok = """🗑 <b>Rezerwacja odwołana</b>
 {items}"""
 delete_usage = "🤔 Użycie: /delete &lt;id&gt;. Numery id pokazuje /list."
 delete_not_found = "🤷 Brak rezerwacji o id {id} w najbliższych 90 dniach. Zobacz /list."
-twojtenis_unavailable = "⚠️ TwojTenis nie odpowiada. Sprawdź /list przed ponowną próbą: zmiana mogła zostać zapisana."
+twojtenis_unavailable = "⚠️ Brak jasnej odpowiedzi z TwojTenis. Sprawdź /list przed ponowną próbą: zmiana mogła zostać zapisana."
 twojtenis_error = "⚠️ TwojTenis odmówił: {reason}"
+book_no_cancel = "<i>⚠️ Start za mniej niż 24 godziny: TwojTenis prawdopodobnie nie pozwoli jej odwołać.</i>"
+book_partial = """⚠️ <b>Niepotwierdzone</b>
+{items}
+Sprawdź /list."""
+delete_too_late = """⛔ {items}
+Za późno na odwołanie: TwojTenis pozwalał do {time}."""

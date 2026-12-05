@@ -58,13 +58,33 @@ async def exchange_code(code: str, verifier: str) -> tuple[str, int]:
     except httpx.RequestError as e:
         raise ApiErrorException("REQUEST_FAILED", f"network error: {e}") from e
     if resp.status_code != 200:
-        raise ApiErrorException("OAUTH_FAILED", f"HTTP {resp.status_code}")
+        try:  # the error fields only: never log a success body
+            error = resp.json()
+            why = f"{error.get('error')}: {error.get('error_description')}"
+        except (ValueError, AttributeError):
+            why = ""
+        raise ApiErrorException("OAUTH_FAILED", f"HTTP {resp.status_code} {why}".strip())
     token = resp.json()
     return token["access_token"], int(time.time()) + int(token["expires_in"])
 
 
-def reservations_api() -> ReservationsEndpoint:
-    client = ApiClient(main_base=CATALOG_URL)
+class _DescribingClient(ApiClient):
+    """The library always books with an empty description and takes none: set it on the way out.
+    ponytail: tied to the request body's shape; drop once the library accepts a description.
+    """
+
+    def __init__(self, description: str) -> None:
+        super().__init__(main_base=CATALOG_URL)
+        self.description = description
+
+    async def post(self, url, *, access_token, json=None):
+        if self.description and isinstance(json, dict) and "requests" in json:
+            json = {**json, "description": self.description}
+        return await super().post(url, access_token=access_token, json=json)
+
+
+def reservations_api(description: str = "") -> ReservationsEndpoint:
+    client = _DescribingClient(description)
     return ReservationsEndpoint(
         client, ApiRouter(catalog_base=CATALOG_URL, resolver=TechGroupResolver(client))
     )

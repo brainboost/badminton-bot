@@ -22,7 +22,7 @@ class State:
         self.table.put_item(Item={**self._key(pk), "expires_at": expires_at, **attrs})
 
     def _get(self, pk: str) -> dict | None:
-        # TTL deletion is lazy (up to ~48 h), so check expiry on read.
+        # TTL deletion is lazy (a few days), so check expiry on read.
         item = self.table.get_item(Key=self._key(pk)).get("Item")
         return item if item and item["expires_at"] > time.time() else None
 

@@ -19,7 +19,14 @@ a second process inside Lambda for nothing. (c) Call the HTTP API directly: dupl
 - `/delete <id>` takes the id shown by `/list`, one booking at a time.
 - `/book <date> <from>-<to> <court>...`, e.g. `/book fri 18:00-20:00 1 2`. n8n took JSON here and
   relied on its NLP parser for humans. Courts are badminton courts; several go in one bulk request.
-- No player count or notes: the current API has no field for them.
+- The booking's description is the text after the courts (`6p` means "6 players"); without it,
+  "4 players" per court (n8n's default). The library takes no description, so the bot's client
+  sets it on the outgoing request. Not yet checked that TwojTenis keeps it.
+- Payment is out of scope: the team pays at reception after the game. Prices are shown after
+  booking and in `/list`.
+- No cancel button once `cancel_until` has passed; `/book` warns inside the last 24 h.
+- `/list` marks bookings cancelled elsewhere as cancelled in `reservations`.
+- `/forgetme` deletes the token, pending login and `reservations` rows, not the bookings.
 - Availability is checked live before asking for confirmation.
 - `/list` and `/delete` cover the next 90 days (library limit for cancelling).
 - A booking or cancellation is never retried. After a network error the user is told to check

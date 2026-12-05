@@ -16,6 +16,7 @@ NOW = datetime(2026, 12, 5, 18, 0, tzinfo=WARSAW)  # a Saturday
 class Msg:
     def __init__(self, text="", user_id=5):
         self.text, self.sent, self.deleted = text, [], False
+        self.keyboard = None
         self.chat = NS(type="private", id=user_id)
         self.from_user = NS(id=user_id, language_code="en")
 
@@ -41,7 +42,10 @@ class Callback:
 
 class Db:
     def __init__(self):
-        self.added, self.cancelled = [], []
+        self.added, self.cancelled, self.reconciled = [], [], []
+
+    async def cancel_missing_reservations(self, user_id, first, last, live_ids):
+        self.reconciled.append((first, last, live_ids))
 
     async def add_reservation(self, **row):
         self.added.append(row)
@@ -68,6 +72,10 @@ class Api:
     def __init__(self, bookings=(), error=None):
         self.bookings, self.error, self.calls = list(bookings), error, []
 
+    def described(self, description=""):
+        self.description = description
+        return self
+
     async def get_reservations(self, **kw):
         if self.error:
             raise self.error
@@ -90,7 +98,7 @@ class Api:
 @pytest.fixture
 def api(monkeypatch):
     fake = Api([booking()])
-    monkeypatch.setattr(twojtenis, "reservations_api", lambda: fake)
+    monkeypatch.setattr(twojtenis, "reservations_api", fake.described)
 
     async def fetch(day):
         slots = [
@@ -121,13 +129,17 @@ def logged_in(state):
 @pytest.mark.parametrize(
     ("arg", "expected"),
     [
-        ("12.12 18:00-20:00 1 2", (date(2026, 12, 12), time(18), time(20), [1, 2])),
-        ("tomorrow 9-10:30 #3", (date(2026, 12, 6), time(9), time(10, 30), [3])),
-        ("02.01 18-19 1", (date(2027, 1, 2), time(18), time(19), [1])),  # next year
+        ("12.12 18:00-20:00 1 2", (date(2026, 12, 12), time(18), time(20), [1, 2], "8 players")),
+        ("tomorrow 9-10:30 #3", (date(2026, 12, 6), time(9), time(10, 30), [3], "4 players")),
+        ("02.01 18-19 1", (date(2027, 1, 2), time(18), time(19), [1], "4 players")),  # next year
         ("12.12 18:15-19 1", None),
         ("12.12 19-18 1", None),
         ("12.12 18-19", None),
         ("today 17-18 1", None),  # already past
+        ("12.12 18-19 1 2 6p", (date(2026, 12, 12), time(18), time(19), [1, 2], "6 players")),
+        ("12.12 18-19 1 Club night", (date(2026, 12, 12), time(18), time(19), [1], "Club night")),
+        ("05.03 18-19 1", (date(2027, 3, 5), time(18), time(19), [1], "4 players")),
+        ("12.12 18-19 \u00b2", None),
         ("nonsense", None),
         ("", None),
     ],
@@ -194,13 +206,15 @@ async def test_delete_unknown_id_or_missing_arg(api, logged_in):
 
 async def test_list(api, logged_in):
     msg = Msg()
-    await r.list_bookings(msg, logged_in)
+    db = Db()
+    await r.list_bookings(msg, db, logged_in)
+    assert db.reconciled == [(date(2026, 12, 6), date(2027, 3, 5), ["b1"])]
     assert "12.12.2026" in msg.sent[0] and "<code>b1</code>" in msg.sent[0]
 
 
 async def test_without_token_nothing_is_called(api, state):
     msg = Msg()
-    await r.list_bookings(msg, state)
+    await r.list_bookings(msg, Db(), state)
     await r.book(msg, NS(args="12.12 18-19 1"), state)
     assert all("/register" in text for text in msg.sent) and len(msg.sent) == 2
 
@@ -208,7 +222,7 @@ async def test_without_token_nothing_is_called(api, state):
 async def test_rejected_token_is_deleted(api, logged_in):
     api.error = ApiErrorException("AUTHENTICATION_REQUIRED", "no")
     msg = Msg()
-    await r.list_bookings(msg, logged_in)
+    await r.list_bookings(msg, Db(), logged_in)
     assert "/register" in msg.sent[0] and logged_in.get_token(5) is None
 
 
@@ -349,3 +363,99 @@ async def test_server_error_may_have_gone_through(api, logged_in):
     api.error = ApiErrorException("HTTP_ERROR", "HTTP 502", {"status": 502, "body": "bad gateway"})
     await r.confirmation(cb, Db(), logged_in)
     assert "/list" in cb.message.sent[0]
+
+
+async def test_description_is_confirmed_and_sent(api, logged_in):
+    msg = Msg()
+    await r.book(msg, NS(args="12.12 18-19 1 <b>6"), logged_in)
+    assert "Description: &lt;b&gt;6" in msg.sent[0]
+    await r.confirmation(
+        Callback(msg.keyboard.inline_keyboard[0][0].callback_data), Db(), logged_in
+    )
+    assert api.description == "<b>6"
+
+
+async def test_client_puts_description_into_the_booking_only(monkeypatch):
+    sent = []
+
+    async def post(self, url, *, access_token, json=None):
+        sent.append(json)
+
+    monkeypatch.setattr(twojtenis.ApiClient, "post", post)
+    client = twojtenis.reservations_api("6 players")._client
+    await client.post("u", access_token="t", json={"requests": [], "description": ""})
+    await client.post("u", access_token="t", json={"clubId": "c"})
+    assert sent == [{"requests": [], "description": "6 players"}, {"clubId": "c"}]
+
+
+async def test_partial_result_names_the_missing_court(api, logged_in, monkeypatch):
+    async def one(*, club_id, court_bookings, access_token):
+        return {"success": True, "reservations": [{**court_bookings[0], "id": "n", "price": 60.0}]}
+
+    msg = Msg()
+    await r.book(msg, NS(args="12.12 18-19 1 2"), logged_in)
+    monkeypatch.setattr(api, "make_bulk_reservation", one)
+    cb = Callback(msg.keyboard.inline_keyboard[0][0].callback_data)
+    await r.confirmation(cb, Db(), logged_in)
+    booked, missing = cb.message.sent
+    assert "60 zł" in booked and "Badminton 2" in missing and "Badminton 1" not in missing
+
+
+async def test_unexpected_error_after_confirm_still_answers(api, logged_in):
+    cb = await _confirm_booking(logged_in)
+    api.error = KeyError("startTime")
+    with pytest.raises(KeyError):
+        await r.confirmation(cb, Db(), logged_in)
+    assert "/list" in cb.message.sent[0]
+
+
+async def test_second_tap_does_not_ask_to_run_again(api, logged_in):
+    cb = await _confirm_booking(logged_in)
+    await r.confirmation(cb, Db(), logged_in)
+    again = Callback(cb.data)
+    await r.confirmation(again, Db(), logged_in)
+    assert "already used" in again.message.sent[0] and "again" not in again.message.sent[0]
+
+
+async def test_delete_past_deadline_has_no_buttons(api, logged_in):
+    api.bookings = [{**booking(), "cancel_until": "2026-12-05T10:00:00"}]
+    msg = Msg()
+    await r.delete(msg, NS(args="b1"), logged_in)
+    assert "Too late" in msg.sent[0] and msg.keyboard is None
+
+
+async def test_book_within_a_day_warns(api, logged_in):
+    msg = Msg()
+    await r.book(msg, NS(args="tomorrow 9-10 1"), logged_in)
+    assert "24 hours" in msg.sent[0]
+
+
+async def test_never_booked_account_has_empty_list(api, logged_in):
+    api.error = ApiErrorException("NO_TECH_GROUP", "none")
+    msg = Msg()
+    await r.list_bookings(msg, Db(), logged_in)
+    assert "No bookings" in msg.sent[0]
+
+
+async def test_delete_that_finds_nothing_says_so(api, logged_in, monkeypatch):
+    async def gone(**kw):
+        return {"success": False}
+
+    msg, db = Msg(), Db()
+    await r.delete(msg, NS(args="b1"), logged_in)
+    monkeypatch.setattr(api, "delete_reservation", gone)
+    cb = Callback(msg.keyboard.inline_keyboard[0][0].callback_data)
+    await r.confirmation(cb, db, logged_in)
+    assert "b1" in cb.message.sent[0] and db.cancelled == []
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ('{"title": "Conflict", "status": 409}', "Conflict"),
+        ("<html><h1>nope</h1></html>", "HTTP 409"),
+        ("slot taken", "slot taken"),
+    ],
+)
+def test_reason_is_readable(body, expected):
+    assert r._reason(ApiErrorException("HTTP_ERROR", "HTTP 409", {"body": body})) == expected

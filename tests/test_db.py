@@ -328,3 +328,11 @@ async def test_reservation_add_is_idempotent_and_cancel(db):
     await db.cancel_reservation("r1")
     cur = await db.conn.execute("SELECT status FROM reservations")
     assert [r["status"] for r in await cur.fetchall()] == ["cancelled"]
+    await db.add_reservation(**{**row, "reservation_id": "r2"})
+    await db.add_reservation(**{**row, "reservation_id": "r3"})
+    await db.cancel_missing_reservations(1, date(2026, 12, 1), date(2026, 12, 31), ["r3"])
+    cur = await db.conn.execute("SELECT reservation_id FROM reservations WHERE status = 'active'")
+    assert [r["reservation_id"] for r in await cur.fetchall()] == ["r3"]
+    await db.delete_reservations(1)
+    cur = await db.conn.execute("SELECT 1 FROM reservations")
+    assert await cur.fetchall() == []

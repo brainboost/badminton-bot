@@ -49,6 +49,12 @@ _CANCEL_RESERVATION = """
 UPDATE reservations SET status = 'cancelled', updated = now() WHERE reservation_id = %s
 """
 
+_CANCEL_MISSING = """
+UPDATE reservations SET status = 'cancelled', updated = now()
+WHERE user_id = %s AND status = 'active' AND date BETWEEN %s AND %s
+  AND NOT (reservation_id = ANY(%s::text[]))
+"""
+
 _PROFILE_FIELDS = ("memory_consent", "preferred_name", "level", "onboarding")
 
 _BOOKING_SUMMARY = """
@@ -249,6 +255,15 @@ class Db:
 
     async def cancel_reservation(self, reservation_id: str) -> None:
         await self.conn.execute(_CANCEL_RESERVATION, (reservation_id,))
+
+    async def cancel_missing_reservations(
+        self, user_id: int, first: date, last: date, live_ids: list[str]
+    ) -> None:
+        """Mirror cancellations made outside the bot."""
+        await self.conn.execute(_CANCEL_MISSING, (user_id, first, last, live_ids))
+
+    async def delete_reservations(self, user_id: int) -> None:
+        await self.conn.execute("DELETE FROM reservations WHERE user_id = %s", (user_id,))
 
     async def booking_summary(self, user_id: int) -> dict | None:
         """Bookings made through the bot: count and the latest one; None if there are none."""

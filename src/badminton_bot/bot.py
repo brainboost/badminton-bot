@@ -158,7 +158,11 @@ async def memory(message: Message, db: Db, user: dict) -> None:
 
 
 @router.message(Command("forgetme"))
-async def forgetme(message: Message, db: Db, user: dict) -> None:
+async def forgetme(message: Message, db: Db, user: dict, store: State | None = None) -> None:
+    if store:  # None only in local polling without TABLE_NAME
+        store.delete_token(user["id"])
+        store.delete_login(user["id"])
+    await db.delete_reservations(user["id"])  # bookings at TwojTenis stay
     await history.forget(db, user["id"])
     user["memory_consent"] = False  # so CommandLog doesn't store /forgetme itself
     await message.answer(t("forgot", lang_of(message.from_user)))

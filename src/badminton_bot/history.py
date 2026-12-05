@@ -78,5 +78,5 @@ async def save_command(db, user: dict, chat_id: int, line: str) -> None:
 
 
 async def forget(db, user_id: int) -> None:
-    """Erase history and profile and switch memory off (/forgetme, /unreg)."""
+    """Erase history and profile and switch memory off (/forgetme, consent "No")."""
     await db.forget_user(user_id)
