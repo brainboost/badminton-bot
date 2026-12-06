@@ -8,6 +8,8 @@ help = """<b>Commands</b>
 /list — your court bookings
 /book — book courts: /book fri 18:00-20:00 1 2
 /delete — cancel a booking: /delete &lt;id from /list&gt;
+/play — sign up for a booked game: /play 12.12 19:00 @anna
+/noshow — withdraw your sign-up
 /memory — what I remember about you
 /forgetme — erase it
 /help — this message"""

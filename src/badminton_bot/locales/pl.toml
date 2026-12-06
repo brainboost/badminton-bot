@@ -8,6 +8,8 @@ help = """<b>Komendy</b>
 /list — Twoje rezerwacje kortów
 /book — rezerwacja: /book pt 18:00-20:00 1 2
 /delete — odwołanie: /delete &lt;id z /list&gt;
+/play — zapis na zarezerwowaną grę: /play 12.12 19:00 @anna
+/noshow — wypisz się z gry
 /memory — co o Tobie pamiętam
 /forgetme — usuń to
 /help — ta wiadomość"""
