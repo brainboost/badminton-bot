@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, time
 
 from psycopg import AsyncConnection
 from psycopg.rows import dict_row
@@ -64,6 +64,83 @@ WHERE user_id = %s AND status <> 'cancelled'
 ORDER BY date DESC, time_start DESC
 LIMIT 1
 """
+
+# A session: the organizer's active rows with the same club, sport, date and start time.
+# `id` is the anchor (lowest id); `players` counts confirmed registrations on any row.
+_SESSION_COLUMNS = """
+SELECT min(r.id) AS id, r.user_id AS organizer_id, u.full_name AS organizer_name,
+       u.user_name AS organizer_username, r.club_id, r.sport, r.date, r.time_start,
+       max(r.time_end) AS time_end, array_agg(r.court ORDER BY r.court) AS courts,
+       (SELECT count(*) FROM match_registrations mr
+          JOIN reservations x ON x.id = mr.reservation_id
+         WHERE mr.status = 'confirmed' AND x.user_id = r.user_id AND x.club_id = r.club_id
+           AND x.sport = r.sport AND x.date = r.date AND x.time_start = r.time_start) AS players
+FROM reservations r JOIN users u ON u.id = r.user_id
+"""
+_SESSION_GROUP = """
+GROUP BY r.user_id, u.full_name, u.user_name, r.club_id, r.sport, r.date, r.time_start
+"""
+
+_SESSIONS = (
+    _SESSION_COLUMNS
+    + """
+WHERE r.status = 'active' AND r.club_id = %(club_id)s AND r.sport = %(sport)s
+  AND r.date >= %(from_day)s
+  AND (%(day)s::date IS NULL OR r.date = %(day)s)
+  AND (%(start)s::time IS NULL OR r.time_start = %(start)s)
+  AND (%(organizer)s::text IS NULL OR lower(u.user_name) = lower(%(organizer)s))
+"""
+    + _SESSION_GROUP
+    + """
+HAVING %(court)s::text IS NULL OR bool_or(r.court ILIKE '%% ' || %(court)s)
+ORDER BY r.date, r.time_start, u.full_name
+"""
+)
+
+_SAME_SESSION = """
+(r.user_id, r.club_id, r.sport, r.date, r.time_start) =
+    (SELECT user_id, club_id, sport, date, time_start FROM reservations WHERE id = %s)
+"""
+
+_SESSION_OF = _SESSION_COLUMNS + "WHERE r.status = 'active' AND " + _SAME_SESSION + _SESSION_GROUP
+
+# ids of every row of the session a reservation belongs to, whatever its status
+_SESSION_ROWS = """
+SELECT r.id FROM reservations r WHERE
+    (r.user_id, r.club_id, r.sport, r.date, r.time_start) =
+    (SELECT user_id, club_id, sport, date, time_start FROM reservations WHERE id = %s)
+"""
+
+_REGISTERED = (
+    "SELECT 1 FROM match_registrations mr WHERE mr.status = 'confirmed' AND mr.player_id = %s"
+    " AND mr.reservation_id IN (" + _SESSION_ROWS + ")"
+)
+# the placeholders of _REGISTERED are (player_id, reservation_id); callers pass them that way
+_REGISTER = """
+INSERT INTO match_registrations (reservation_id, player_id) VALUES (%s, %s)
+ON CONFLICT (reservation_id, player_id)
+DO UPDATE SET status = 'confirmed', registered_at = now()
+"""
+_WITHDRAW = (
+    "UPDATE match_registrations SET status = 'cancelled'"
+    " WHERE status = 'confirmed' AND player_id = %s AND reservation_id IN (" + _SESSION_ROWS + ")"
+)
+_SESSION_PLAYERS = (
+    "SELECT DISTINCT u.id, u.full_name, u.user_name FROM match_registrations mr"
+    " JOIN users u ON u.id = mr.player_id WHERE mr.status = 'confirmed'"
+    " AND mr.reservation_id IN (" + _SESSION_ROWS + ") ORDER BY u.full_name, u.id"
+)
+_REGISTRATIONS_OF = (
+    _SESSION_COLUMNS
+    + """
+WHERE r.status = 'active' AND (r.user_id, r.club_id, r.sport, r.date, r.time_start) IN (
+    SELECT x.user_id, x.club_id, x.sport, x.date, x.time_start
+    FROM match_registrations mr JOIN reservations x ON x.id = mr.reservation_id
+    WHERE mr.player_id = %s AND mr.status = 'confirmed' AND x.date >= %s)
+"""
+    + _SESSION_GROUP
+    + " ORDER BY r.date, r.time_start"
+)
 
 BM25_INDEX = "chunks_bm25"  # spelled the same in migrations/003_rag.sql
 
@@ -378,3 +455,151 @@ class Db:
             "UPDATE weekly_polls SET closed_at = now(), players = %s WHERE id = %s",
             (players, row_id),
         )
+
+    # --- booking polls and the roster (spec 2026-12-06-play-noshow-polls-design.md)
+    # A session is one organizer's active reservation rows at the same club, sport, date and start
+    # time (a bulk booking is several rows). Its anchor is the lowest id; registrations may sit on
+    # any row of the session, so every roster query goes through the session key.
+
+    async def sessions(
+        self,
+        *,
+        club_id: str,
+        sport: str,
+        from_day: date,
+        day: date | None = None,
+        start: time | None = None,
+        organizer: str | None = None,
+        court: str | None = None,
+    ) -> list[dict]:
+        params = dict(
+            club_id=club_id,
+            sport=sport,
+            from_day=from_day,
+            day=day,
+            start=start,
+            organizer=organizer,
+            court=court,
+        )
+        cur = await self.conn.execute(_SESSIONS, params)
+        return await cur.fetchall()
+
+    async def session_of(self, reservation_id: int) -> dict | None:
+        """The session this reservation row belongs to; None if it is cancelled or unknown."""
+        cur = await self.conn.execute(_SESSION_OF, (reservation_id,))
+        return await cur.fetchone()
+
+    async def register_player(self, reservation_id: int, player_id: int) -> bool:
+        """False if the player is already confirmed for the session (on any of its rows)."""
+        async with self.conn.transaction():
+            cur = await self.conn.execute(_REGISTERED, (player_id, reservation_id))
+            if await cur.fetchone():
+                return False
+            await self.conn.execute(_REGISTER, (reservation_id, player_id))
+            return True
+
+    async def withdraw_player(self, reservation_id: int, player_id: int) -> bool:
+        cur = await self.conn.execute(_WITHDRAW, (player_id, reservation_id))
+        return cur.rowcount > 0
+
+    async def registrations_of(self, player_id: int, from_day: date) -> list[dict]:
+        """The sessions the player is confirmed for, from `from_day`; `reservation_id` = anchor."""
+        cur = await self.conn.execute(_REGISTRATIONS_OF, (player_id, from_day))
+        return [{**row, "reservation_id": row["id"]} for row in await cur.fetchall()]
+
+    async def session_players(self, reservation_id: int) -> list[dict]:
+        cur = await self.conn.execute(_SESSION_PLAYERS, (reservation_id,))
+        return await cur.fetchall()
+
+    async def add_booking_poll(
+        self,
+        *,
+        telegram_poll_id: str,
+        reservation_id: int,
+        organizer_id: int,
+        chat_id: int,
+        message_id: int,
+        club_id: str,
+        sport: str,
+        close_at: datetime,
+    ) -> bool:
+        """False if the booking already has a poll."""
+        cur = await self.conn.execute(
+            "INSERT INTO booking_polls (telegram_poll_id, reservation_id, organizer_id, chat_id,"
+            " message_id, club_id, sport, close_at)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
+            (
+                telegram_poll_id,
+                reservation_id,
+                organizer_id,
+                chat_id,
+                message_id,
+                club_id,
+                sport,
+                close_at,
+            ),
+        )
+        return cur.rowcount == 1
+
+    async def booking_poll_by_telegram_id(self, telegram_poll_id: str) -> dict | None:
+        cur = await self.conn.execute(
+            "SELECT * FROM booking_polls WHERE telegram_poll_id = %s", (telegram_poll_id,)
+        )
+        return await cur.fetchone()
+
+    async def booking_poll_for_reservation(self, reservation_id: int) -> dict | None:
+        cur = await self.conn.execute(
+            "SELECT * FROM booking_polls WHERE reservation_id = %s", (reservation_id,)
+        )
+        return await cur.fetchone()
+
+    async def upsert_poll_vote(
+        self, poll_id: int, voter_id: int, voter_name: str, option_ids: list[int]
+    ) -> None:
+        """A retracted vote (no options) deletes the row."""
+        if not option_ids:
+            await self.conn.execute(
+                "DELETE FROM poll_votes WHERE poll_id = %s AND voter_id = %s", (poll_id, voter_id)
+            )
+            return
+        await self.conn.execute(
+            "INSERT INTO poll_votes (poll_id, voter_id, voter_name, option_ids)"
+            " VALUES (%s, %s, %s, %s)"
+            " ON CONFLICT (poll_id, voter_id) DO UPDATE SET"
+            " voter_name = EXCLUDED.voter_name, option_ids = EXCLUDED.option_ids, updated = now()",
+            (poll_id, voter_id, voter_name, option_ids),
+        )
+
+    async def poll_votes(self, poll_id: int) -> list[dict]:
+        cur = await self.conn.execute(
+            "SELECT voter_id, voter_name, option_ids FROM poll_votes WHERE poll_id = %s"
+            " ORDER BY updated, voter_id",
+            (poll_id,),
+        )
+        return await cur.fetchall()
+
+    async def due_booking_polls(self, now: datetime) -> list[dict]:
+        cur = await self.conn.execute(
+            "SELECT * FROM booking_polls WHERE closed_at IS NULL AND close_at <= %s"
+            " ORDER BY close_at",
+            (now,),
+        )
+        return await cur.fetchall()
+
+    async def close_booking_poll(self, poll_id: int, players: int) -> bool:
+        """False if it was already closed."""
+        cur = await self.conn.execute(
+            "UPDATE booking_polls SET closed_at = now(), players = %s"
+            " WHERE id = %s AND closed_at IS NULL",
+            (players, poll_id),
+        )
+        return cur.rowcount == 1
+
+    async def delete_player_data(self, user_id: int) -> None:
+        """Votes, registrations and the polls this user organized (/forgetme)."""
+        async with self.conn.transaction():
+            await self.conn.execute("DELETE FROM poll_votes WHERE voter_id = %s", (user_id,))
+            await self.conn.execute(
+                "DELETE FROM match_registrations WHERE player_id = %s", (user_id,)
+            )
+            await self.conn.execute("DELETE FROM booking_polls WHERE organizer_id = %s", (user_id,))
