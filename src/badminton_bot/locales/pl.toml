@@ -83,3 +83,20 @@ book_partial = """⚠️ <b>Niepotwierdzone</b>
 Sprawdź /list."""
 delete_too_late = """⛔ {items}
 Za późno na odwołanie: TwojTenis pozwalał do {time}."""
+play_usage = """🤔 Użyj: /play &lt;data&gt; [godzina] [kort] [@organizator]
+Przykład: /play 12.12 19:00 @anna
+Dołączyć można tylko do gier zarezerwowanych przez tego bota."""
+play_none = "🤷 Nie ma takiej zarezerwowanej gry."
+play_nearest = "<i>Najbliższe gry: {dates}</i>"
+play_pick = "Pasuje kilka gier. Którą wybierasz?"
+confirm_play = """<b>Dołączyć do tej gry?</b>
+{session}
+Zapisanych: {players}"""
+play_ok = """✅ <b>Jesteś zapisany</b>
+{session}
+Zapisanych: {players}"""
+play_already = "👌 Jesteś już zapisany na tę grę."
+play_gone = "⌛ Ta gra nie jest już dostępna."
+play_notify = """👥 {name} dołącza do Twojej gry
+{session}
+Zapisanych: {players}"""

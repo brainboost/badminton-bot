@@ -69,8 +69,8 @@ LIMIT 1
 # `id` is the anchor (lowest id); `players` counts confirmed registrations on any row.
 _SESSION_COLUMNS = """
 SELECT min(r.id) AS id, r.user_id AS organizer_id, u.full_name AS organizer_name,
-       u.user_name AS organizer_username, r.club_id, r.sport, r.date, r.time_start,
-       max(r.time_end) AS time_end, array_agg(r.court ORDER BY r.court) AS courts,
+       u.user_name AS organizer_username, u.lang AS organizer_lang, r.club_id, r.sport, r.date,
+       r.time_start, max(r.time_end) AS time_end, array_agg(r.court ORDER BY r.court) AS courts,
        (SELECT count(*) FROM match_registrations mr
           JOIN reservations x ON x.id = mr.reservation_id
          WHERE mr.status = 'confirmed' AND x.user_id = r.user_id AND x.club_id = r.club_id
@@ -78,7 +78,7 @@ SELECT min(r.id) AS id, r.user_id AS organizer_id, u.full_name AS organizer_name
 FROM reservations r JOIN users u ON u.id = r.user_id
 """
 _SESSION_GROUP = """
-GROUP BY r.user_id, u.full_name, u.user_name, r.club_id, r.sport, r.date, r.time_start
+GROUP BY r.user_id, u.full_name, u.user_name, u.lang, r.club_id, r.sport, r.date, r.time_start
 """
 
 _SESSIONS = (

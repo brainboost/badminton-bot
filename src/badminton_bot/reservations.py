@@ -132,12 +132,18 @@ async def _bookings(token: str) -> list[dict]:
 
 
 async def ask(
-    message: Message, store: State, user_id: int, command: str, payload: dict, text: str
+    message: Message,
+    store: State,
+    user_id: int,
+    command: str,
+    payload: dict,
+    text: str,
+    lang: str | None = None,
 ) -> None:
     pending = store.add_pending(
         user_id=user_id, chat_id=message.chat.id, command=command, payload=payload
     )
-    lang = lang_of(message.from_user)
+    lang = lang or lang_of(message.from_user)  # a callback's message comes from the bot
     row = [
         InlineKeyboardButton(text=t("btn_confirm", lang), callback_data=f"confirm:{pending}"),
         InlineKeyboardButton(text=t("btn_cancel", lang), callback_data=f"cancel:{pending}"),

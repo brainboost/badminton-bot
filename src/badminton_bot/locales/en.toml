@@ -83,3 +83,20 @@ book_partial = """⚠️ <b>Not confirmed</b>
 Check /list."""
 delete_too_late = """⛔ {items}
 Too late to cancel: TwojTenis allowed it until {time}."""
+play_usage = """🤔 Use: /play &lt;date&gt; [time] [court] [@organizer]
+Example: /play 12.12 19:00 @anna
+Only games booked through this bot can be joined."""
+play_none = "🤷 No booked game matches that."
+play_nearest = "<i>Upcoming games: {dates}</i>"
+play_pick = "Several games match. Which one?"
+confirm_play = """<b>Join this game?</b>
+{session}
+Signed up so far: {players}"""
+play_ok = """✅ <b>You're in</b>
+{session}
+Signed up: {players}"""
+play_already = "👌 You're already signed up for this game."
+play_gone = "⌛ That game is no longer available."
+play_notify = """👥 {name} joined your game
+{session}
+Signed up: {players}"""

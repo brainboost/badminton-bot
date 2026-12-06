@@ -32,7 +32,7 @@ from chatgpt_md_converter import telegram_format
 from pydantic_ai.exceptions import FallbackExceptionGroup
 from pydantic_ai.models import Model
 
-from . import cloudflare, clubs, config, dates, history, liquid, llm, reservations, show
+from . import cloudflare, clubs, config, dates, history, liquid, llm, play, reservations, show
 from .db import Db
 from .i18n import lang_of, t
 from .rag import evals
@@ -401,6 +401,7 @@ async def on_error(event: ErrorEvent) -> None:
 dp = Dispatcher()
 dp.update.outer_middleware(DbMiddleware())
 dp.include_router(reservations.router)  # first: a pasted login URL must not reach chat
+dp.include_router(play.router)
 dp.include_router(router)
 
 
