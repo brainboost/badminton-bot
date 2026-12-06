@@ -10,14 +10,14 @@ from datetime import datetime, timedelta
 
 from aiogram import Router
 from aiogram.exceptions import TelegramAPIError
-from aiogram.types import Message
+from aiogram.types import Message, PollAnswer
 
 from . import clubs, dates, reservations
 from .i18n import t
 from .state import State
 
 log = logging.getLogger(__name__)
-router = Router()  # gets the poll_answer handler in the next step
+router = Router()
 
 TICK_MINUTES = 20  # how often the close job runs (infra reads this)
 # Longer than a tick, so a late tick still closes before the deadline.
@@ -130,6 +130,18 @@ async def _do_poll(message: Message, db, user_id: int, payload: dict, lang: str,
     ):
         log.error("booking poll %s was posted twice", s["id"])
     await message.answer(t("poll_posted", lang, closes=html.escape(f"{closes:%a %d.%m %H:%M}")))
+
+
+@router.poll_answer()
+async def on_vote(answer: PollAnswer, db) -> None:
+    """Keep each voter's current choice; turned into registrations when the poll closes. Polls the
+    bot did not post for a booking (the weekly poll) and closed polls are not ours to track."""
+    poll = await db.booking_poll_by_telegram_id(answer.poll_id)
+    if not poll or poll["closed_at"] or not answer.user:
+        return
+    await db.upsert_poll_vote(
+        poll["id"], answer.user.id, answer.user.full_name, list(answer.option_ids)
+    )
 
 
 reservations.ACTIONS["poll"] = _do_poll

@@ -172,6 +172,11 @@ live, keep a **test bot** token in SSM; for the production bot this command is t
 (rollback: run `setWebhook` back to the n8n URL). Polling (`python -m badminton_bot.bot`) stops
 working for a bot that has a webhook.
 
+The webhook subscribes to `message`, `callback_query` and `poll_answer`. The booking polls
+(`/book` offers a group poll) need `poll_answer`: **re-run `set_webhook.py` once after deploying
+the version that introduced them**, or votes never reach the bot and nobody is signed up when a
+poll closes. Telegram sends `poll_answer` only for non-anonymous polls the bot itself posted.
+
 ## Verify
 1. Invoke once: `aws lambda invoke --region eu-central-1 --function-name <Refresh fn> out.json`
    (name: `aws lambda list-functions --region eu-central-1 --query "Functions[?contains(FunctionName,'Refresh')].FunctionName"`).

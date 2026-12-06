@@ -27,7 +27,7 @@ async def main(url: str, profile: str | None) -> None:
         await bot.set_webhook(
             url,
             secret_token=values["webhook_secret"],
-            allowed_updates=["message", "callback_query"],
+            allowed_updates=["message", "callback_query", "poll_answer"],
         )
         me = await bot.me()
         print(f"@{me.username}: webhook {before or '(none)'} -> {url}")

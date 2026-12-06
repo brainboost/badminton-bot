@@ -178,3 +178,54 @@ async def test_a_telegram_error_is_reported_and_stores_nothing(state):
     cb = Callback(msg.keyboard.inline_keyboard[0][0].callback_data, bot=bot)
     await r.confirmation(cb, db, state)
     assert db.added == [] and cb.message.sent == [t("poll_failed", "en")]
+
+
+# --- poll_answer
+
+
+class VoteDb:
+    def __init__(self, poll=None):
+        self.poll, self.votes = poll, []
+
+    async def booking_poll_by_telegram_id(self, telegram_poll_id):
+        return self.poll if self.poll and telegram_poll_id == "tg-poll-1" else None
+
+    async def upsert_poll_vote(self, poll_id, voter_id, voter_name, option_ids):
+        self.votes.append((poll_id, voter_id, voter_name, option_ids))
+
+
+BOB = NS(id=7, full_name="Bob Jones")
+
+
+def answer(options, poll_id="tg-poll-1", user=BOB):
+    return NS(poll_id=poll_id, user=user, option_ids=options)
+
+
+async def test_a_vote_on_a_booking_poll_is_stored():
+    db = VoteDb({"id": 3, "closed_at": None})
+    await bp.on_vote(answer([1]), db)
+    assert db.votes == [(3, 7, "Bob Jones", [1])]
+
+
+async def test_a_retracted_vote_is_passed_on_as_no_options():
+    db = VoteDb({"id": 3, "closed_at": None})
+    await bp.on_vote(answer([]), db)
+    assert db.votes == [(3, 7, "Bob Jones", [])]
+
+
+async def test_votes_on_other_polls_are_ignored():  # e.g. the weekly poll
+    db = VoteDb({"id": 3, "closed_at": None})
+    await bp.on_vote(answer([0], poll_id="weekly"), db)
+    assert db.votes == []
+
+
+async def test_votes_after_the_poll_closed_are_ignored():
+    db = VoteDb({"id": 3, "closed_at": NOW})
+    await bp.on_vote(answer([0]), db)
+    assert db.votes == []
+
+
+async def test_a_vote_without_a_user_is_ignored():
+    db = VoteDb({"id": 3, "closed_at": None})
+    await bp.on_vote(answer([0], user=None), db)
+    assert db.votes == []
