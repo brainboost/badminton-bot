@@ -45,6 +45,23 @@ class Callback:
 class Db:
     def __init__(self):
         self.added, self.cancelled, self.reconciled = [], [], []
+        self.sessions, self.players, self.polls, self.closed_polls = {}, [], {}, []
+
+    async def session_of_booking(self, booking_id):
+        return self.sessions.get(booking_id)
+
+    async def session_players(self, reservation_id):
+        return self.players
+
+    async def session_of(self, reservation_id):
+        return None if self.cancelled else {"id": reservation_id}  # gone once cancelled
+
+    async def booking_poll_for_reservation(self, reservation_id):
+        return self.polls.get(reservation_id)
+
+    async def close_booking_poll(self, poll_id, players):
+        self.closed_polls.append((poll_id, players))
+        return True
 
     async def cancel_missing_reservations(self, user_id, first, last, live_ids):
         self.reconciled.append((first, last, live_ids))
@@ -182,7 +199,7 @@ async def test_book_refuses_taken_slot_and_unknown_court(api, logged_in):
 
 async def test_cancel_button_and_other_user_do_nothing(api, logged_in):
     msg = Msg()
-    await r.delete(msg, NS(args="b1"), logged_in)
+    await r.delete(msg, NS(args="b1"), Db(), logged_in)
     confirm, cancel = (b.callback_data for b in msg.keyboard.inline_keyboard[0])
     other = Callback(confirm, user_id=6)
     await r.confirmation(other, Db(), logged_in)
@@ -194,7 +211,7 @@ async def test_cancel_button_and_other_user_do_nothing(api, logged_in):
 
 async def test_delete_confirms_then_cancels(api, logged_in):
     msg, db = Msg(), Db()
-    await r.delete(msg, NS(args="b1"), logged_in)
+    await r.delete(msg, NS(args="b1"), Db(), logged_in)
     assert "12.12.2026" in msg.sent[0] and api.calls == []
     await r.confirmation(Callback(msg.keyboard.inline_keyboard[0][0].callback_data), db, logged_in)
     assert api.calls == [("delete", "b1", "jwt")] and db.cancelled == ["b1"]
@@ -202,8 +219,8 @@ async def test_delete_confirms_then_cancels(api, logged_in):
 
 async def test_delete_unknown_id_or_missing_arg(api, logged_in):
     msg = Msg()
-    await r.delete(msg, NS(args="nope"), logged_in)
-    await r.delete(msg, NS(args=None), logged_in)
+    await r.delete(msg, NS(args="nope"), Db(), logged_in)
+    await r.delete(msg, NS(args=None), Db(), logged_in)
     assert "nope" in msg.sent[0] and "/delete" in msg.sent[1]
 
 
@@ -423,7 +440,7 @@ async def test_second_tap_does_not_ask_to_run_again(api, logged_in):
 async def test_delete_past_deadline_has_no_buttons(api, logged_in):
     api.bookings = [{**booking(), "cancel_until": "2026-12-05T10:00:00"}]
     msg = Msg()
-    await r.delete(msg, NS(args="b1"), logged_in)
+    await r.delete(msg, NS(args="b1"), Db(), logged_in)
     assert "Too late" in msg.sent[0] and msg.keyboard is None
 
 
@@ -445,7 +462,7 @@ async def test_delete_that_finds_nothing_says_so(api, logged_in, monkeypatch):
         return {"success": False}
 
     msg, db = Msg(), Db()
-    await r.delete(msg, NS(args="b1"), logged_in)
+    await r.delete(msg, NS(args="b1"), Db(), logged_in)
     monkeypatch.setattr(api, "delete_reservation", gone)
     cb = Callback(msg.keyboard.inline_keyboard[0][0].callback_data)
     await r.confirmation(cb, db, logged_in)
@@ -516,3 +533,87 @@ async def test_a_booking_without_a_group_offers_no_poll(api, logged_in):
     cb = Callback(msg.keyboard.inline_keyboard[0][0].callback_data)
     await r.confirmation(cb, Db(), logged_in)
     assert len(cb.message.sent) == 1
+
+
+# --- the roster in /list and /delete
+
+
+def _session(players):
+    return {"id": 10, "players": players}
+
+
+async def test_list_shows_how_many_signed_up(api, logged_in):
+    msg, db = Msg(), Db()
+    db.sessions["b1"] = _session(3)
+    await r.list_bookings(msg, db, logged_in)
+    assert t("list_players", "en", players=3) in msg.sent[0]
+
+
+async def test_list_shows_nothing_extra_for_an_empty_roster(api, logged_in):
+    msg, db = Msg(), Db()
+    db.sessions["b1"] = _session(0)
+    await r.list_bookings(msg, db, logged_in)
+    assert "👥" not in msg.sent[0]
+
+
+async def test_list_survives_a_failing_roster_lookup(api, logged_in):
+    class Broken(Db):
+        async def session_of_booking(self, booking_id):
+            raise OSError("db down")
+
+    msg = Msg()
+    await r.list_bookings(msg, Broken(), logged_in)
+    assert "<code>b1</code>" in msg.sent[0]
+
+
+async def test_delete_names_the_players_who_are_signed_up(api, logged_in):
+    msg, db = Msg(), Db()
+    db.sessions["b1"] = _session(2)
+    db.players = [
+        {"id": 2, "full_name": "Bob <b>", "user_name": "bob"},
+        {"id": 3, "full_name": "Cleo", "user_name": None},
+    ]
+    await r.delete(msg, NS(args="b1"), db, logged_in)
+    assert t("delete_players_warning", "en", count=2, names="Bob &lt;b&gt;, Cleo") in msg.sent[0]
+    assert msg.keyboard is not None  # still asks to confirm
+
+
+async def test_delete_without_players_has_no_warning(api, logged_in):
+    msg, db = Msg(), Db()
+    db.sessions["b1"] = _session(0)
+    await r.delete(msg, NS(args="b1"), db, logged_in)
+    assert "signed up" not in msg.sent[0]
+
+
+class StoppableBot:
+    def __init__(self):
+        self.stopped = []
+
+    async def stop_poll(self, chat_id, message_id):
+        self.stopped.append((chat_id, message_id))
+
+
+async def test_deleting_the_last_court_stops_the_open_poll(api, logged_in):
+    msg, db = Msg(), Db()
+    db.sessions["b1"] = _session(0)
+    db.polls[10] = {"id": 4, "chat_id": -100, "message_id": 77, "closed_at": None}
+    await r.delete(msg, NS(args="b1"), db, logged_in)
+    cb = Callback(msg.keyboard.inline_keyboard[0][0].callback_data)
+    cb.message.bot = StoppableBot()
+    await r.confirmation(cb, db, logged_in)
+    assert cb.message.bot.stopped == [(-100, 77)] and db.closed_polls == [(4, 0)]
+
+
+async def test_a_poll_whose_game_still_has_a_court_stays_open(api, logged_in):
+    class StillBooked(Db):
+        async def session_of(self, reservation_id):
+            return {"id": reservation_id}  # another court of the game remains
+
+    msg, db = Msg(), StillBooked()
+    db.sessions["b1"] = _session(0)
+    db.polls[10] = {"id": 4, "chat_id": -100, "message_id": 77, "closed_at": None}
+    await r.delete(msg, NS(args="b1"), db, logged_in)
+    cb = Callback(msg.keyboard.inline_keyboard[0][0].callback_data)
+    cb.message.bot = StoppableBot()
+    await r.confirmation(cb, db, logged_in)
+    assert cb.message.bot.stopped == [] and db.closed_polls == []

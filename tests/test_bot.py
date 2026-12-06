@@ -317,6 +317,9 @@ class ProfileDb(FakeDb):
     async def delete_reservations(self, user_id):
         self.reservations_deleted = [user_id]
 
+    async def delete_player_data(self, user_id):
+        self.player_data_deleted = [user_id]
+
     async def forget_user(self, user_id):
         self.forgotten.append(user_id)
 
@@ -440,6 +443,7 @@ async def test_forgetme_wipes_everything():
     await bot.forgetme(msg, db=db, user=db.user, store=store)
     assert db.forgotten == [5] and "erased" in msg.answers[0][0]
     assert store.deleted == ["token", "login"] and db.reservations_deleted == [5]
+    assert db.player_data_deleted == [5]  # votes, sign-ups, polls they organized
 
 
 async def test_first_private_message_asks_consent_once(llm_says):

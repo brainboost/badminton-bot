@@ -174,6 +174,7 @@ async def forgetme(message: Message, db: Db, user: dict, store: State | None = N
     if store:  # None only in local polling without TABLE_NAME
         store.delete_token(user["id"])
         store.delete_login(user["id"])
+    await db.delete_player_data(user["id"])  # votes, sign-ups, polls they organized
     await db.delete_reservations(user["id"])  # bookings at TwojTenis stay
     await history.forget(db, user["id"])
     user["memory_consent"] = False  # so CommandLog doesn't store /forgetme itself

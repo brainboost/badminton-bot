@@ -200,6 +200,19 @@ async def unreg(message: Message, store: State) -> None:
     await message.answer(t("unreg_ok", lang_of(message.from_user)))
 
 
+async def _signed_up(db, found: list[dict]) -> dict[str, int]:
+    """Players signed up per booking id (/play and the poll); empty if the lookup fails."""
+    counts = {}
+    try:
+        for b in found:
+            if session := await db.session_of_booking(b["id"]):
+                counts[b["id"]] = session["players"]
+    except Exception:
+        log.exception("counting players failed")
+        return {}
+    return counts
+
+
 @router.message(Command("list"))
 async def list_bookings(message: Message, db, store: State) -> None:
     lang, user_id = lang_of(message.from_user), message.from_user.id
@@ -223,9 +236,12 @@ async def list_bookings(message: Message, db, store: State) -> None:
     if not found:
         await message.answer(t("list_empty", lang))
         return
+    signed_up = await _signed_up(db, found)
     page = t("list_title", lang)
     for b in found:
         entry = f"{_line(b)}\n<code>{html.escape(b['id'])}</code>"
+        if signed_up.get(b["id"]):
+            entry += "\n" + t("list_players", lang, players=signed_up[b["id"]])
         if len(page) + len(entry) > PAGE_LIMIT:
             await message.answer(page)
             page = ""
@@ -295,7 +311,7 @@ async def book(
 
 
 @router.message(Command("delete"))
-async def delete(message: Message, command: CommandObject, store: State) -> None:
+async def delete(message: Message, command: CommandObject, db, store: State) -> None:
     lang, user_id = lang_of(message.from_user), message.from_user.id
     if not (token := await _token(message, store, user_id)):
         return
@@ -311,6 +327,13 @@ async def delete(message: Message, command: CommandObject, store: State) -> None
         await message.answer(t("delete_not_found", lang, id=html.escape(wanted[:50])))
         return
     text = t("confirm_delete", lang, items=_line(found))
+    try:
+        if (game := await db.session_of_booking(wanted)) and game["players"]:
+            players = await db.session_players(game["id"])
+            names = ", ".join(html.escape(p["full_name"] or "?") for p in players)
+            text += "\n" + t("delete_players_warning", lang, count=game["players"], names=names)
+    except Exception:
+        log.exception("listing players failed")
     if deadline := found.get("cancel_until"):
         when = datetime.fromisoformat(deadline)
         # today the API sends naive Warsaw time
@@ -384,7 +407,13 @@ async def _do_delete(
         await message.answer(t("delete_not_found", lang, id=html.escape(payload["id"])))
         return
     try:
+        game = await db.session_of_booking(payload["id"])
+        poll = await db.booking_poll_for_reservation(game["id"]) if game else None
         await db.cancel_reservation(payload["id"])
+        # the game's last court: its poll has nothing left to decide
+        if poll and not poll["closed_at"] and not await db.session_of(game["id"]):
+            await message.bot.stop_poll(chat_id=poll["chat_id"], message_id=poll["message_id"])
+            await db.close_booking_poll(poll["id"], 0)
     except Exception:
         log.exception("marking reservation %s cancelled failed", payload["id"])
     await message.answer(t("delete_ok", lang, items=payload["item"]))
