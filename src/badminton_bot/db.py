@@ -103,6 +103,12 @@ _SAME_SESSION = """
 """
 
 _SESSION_OF = _SESSION_COLUMNS + "WHERE r.status = 'active' AND " + _SAME_SESSION + _SESSION_GROUP
+_SESSION_OF_BOOKING = (
+    _SESSION_COLUMNS
+    + "WHERE r.status = 'active' AND "
+    + _SAME_SESSION.replace("WHERE id = %s", "WHERE reservation_id = %s")
+    + _SESSION_GROUP
+)
 
 # ids of every row of the session a reservation belongs to, whatever its status
 _SESSION_ROWS = """
@@ -487,6 +493,11 @@ class Db:
     async def session_of(self, reservation_id: int) -> dict | None:
         """The session this reservation row belongs to; None if it is cancelled or unknown."""
         cur = await self.conn.execute(_SESSION_OF, (reservation_id,))
+        return await cur.fetchone()
+
+    async def session_of_booking(self, booking_id: str) -> dict | None:
+        """The session a TwojTenis booking id belongs to (as /book stored it)."""
+        cur = await self.conn.execute(_SESSION_OF_BOOKING, (booking_id,))
         return await cur.fetchone()
 
     async def register_player(self, reservation_id: int, player_id: int) -> bool:

@@ -381,6 +381,8 @@ async def test_two_courts_of_one_booking_are_one_session(db):
         "Anna",
     )
     assert await db.session_of(await _anchor(db, "r2")) == s  # any row of it finds the session
+    assert await db.session_of_booking("r2") == s  # also by the TwojTenis booking id
+    assert await db.session_of_booking("nope") is None
 
 
 async def test_sessions_filters(db):

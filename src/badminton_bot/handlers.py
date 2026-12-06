@@ -104,6 +104,7 @@ async def _work(update: dict) -> None:
             rag_eval=cfg.rag_eval,
             rag_debug=cfg.rag_debug,
             admin_ids=cfg.admin_ids,
+            poll_chat_id=cfg.poll_chat_id,
             club_id=cfg.default_club_id,
             sport=cfg.default_sport,
             # not `state`: aiogram uses that name for its FSM context

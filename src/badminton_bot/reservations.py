@@ -139,14 +139,21 @@ async def ask(
     payload: dict,
     text: str,
     lang: str | None = None,
+    buttons: tuple[str, str] | None = None,
 ) -> None:
     pending = store.add_pending(
         user_id=user_id, chat_id=message.chat.id, command=command, payload=payload
     )
     lang = lang or lang_of(message.from_user)  # a callback's message comes from the bot
     row = [
-        InlineKeyboardButton(text=t("btn_confirm", lang), callback_data=f"confirm:{pending}"),
-        InlineKeyboardButton(text=t("btn_cancel", lang), callback_data=f"cancel:{pending}"),
+        InlineKeyboardButton(
+            text=buttons[0] if buttons else t("btn_confirm", lang),
+            callback_data=f"confirm:{pending}",
+        ),
+        InlineKeyboardButton(
+            text=buttons[1] if buttons else t("btn_cancel", lang),
+            callback_data=f"cancel:{pending}",
+        ),
     ]
     await message.answer(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=[row]))
 
@@ -228,7 +235,12 @@ async def list_bookings(message: Message, db, store: State) -> None:
 
 @router.message(Command("book"))
 async def book(
-    message: Message, command: CommandObject, store: State, club_id: str, sport: str
+    message: Message,
+    command: CommandObject,
+    store: State,
+    club_id: str,
+    sport: str,
+    poll_chat_id: int = 0,
 ) -> None:
     lang, user_id = lang_of(message.from_user), message.from_user.id
     if not await _token(message, store, user_id):
@@ -271,7 +283,13 @@ async def book(
         store,
         user_id,
         "book",
-        {"courts": courts, "description": description, "club_id": club_id, "sport": sport},
+        {
+            "courts": courts,
+            "description": description,
+            "club_id": club_id,
+            "sport": sport,
+            "poll_chat_id": poll_chat_id,
+        },
         text,
     )
 
@@ -306,7 +324,9 @@ async def delete(message: Message, command: CommandObject, store: State) -> None
     await ask(message, store, user_id, "delete", {"id": wanted, "item": _line(found)}, text)
 
 
-async def _do_book(message: Message, db, user_id: int, payload: dict, lang: str, *, token: str):
+async def _do_book(
+    message: Message, db, user_id: int, payload: dict, lang: str, *, token: str, store: State
+):
     api = twojtenis.reservations_api(payload["description"])
     result = await api.make_bulk_reservation(
         club_id=payload["club_id"], court_bookings=payload["courts"], access_token=token
@@ -336,9 +356,27 @@ async def _do_book(message: Message, db, user_id: int, payload: dict, lang: str,
     if missing := [c for c in payload["courts"] if c["location_id"] not in booked]:
         items = "\n".join(_line(c) for c in missing)
         await message.answer(t("book_partial", lang, items=items))
+    # imported here: booking_polls imports this module
+    from . import booking_polls
+
+    try:  # the booking stands whatever happens to the poll offer
+        await booking_polls.offer(
+            message,
+            store,
+            user_id,
+            made,
+            payload["club_id"],
+            payload["sport"],
+            payload.get("poll_chat_id", 0),
+            lang,
+        )
+    except Exception:
+        log.exception("offering a poll failed")
 
 
-async def _do_delete(message: Message, db, user_id: int, payload: dict, lang: str, *, token: str):
+async def _do_delete(
+    message: Message, db, user_id: int, payload: dict, lang: str, *, token: str, **_
+):
     result = await twojtenis.reservations_api().delete_reservation(
         booking_id=payload["id"], access_token=token
     )
@@ -371,7 +409,7 @@ async def confirmation(callback: CallbackQuery, db, store: State) -> None:
     if not run:  # the item is consumed already: nothing left to run
         await message.answer(t("expired", lang))
         return
-    extra = {}
+    extra = {"store": store}
     if pending["command"] in NEEDS_TOKEN:
         if not (token := store.get_token(user_id)):
             await message.answer(t("not_registered", lang))
@@ -390,6 +428,7 @@ async def confirmation(callback: CallbackQuery, db, store: State) -> None:
 
 
 # What a confirmed button runs, by the pending item's command. Other modules add their own
-# (play.py registers "play" and "noshow"). Actions in NEEDS_TOKEN get the user's TwojTenis token.
+# (play.py registers "play" and "noshow"). Every action gets ; those in NEEDS_TOKEN also
+# , the user's TwojTenis token.
 ACTIONS: dict[str, Callable[..., Awaitable[None]]] = {"book": _do_book, "delete": _do_delete}
 NEEDS_TOKEN = frozenset({"book", "delete"})

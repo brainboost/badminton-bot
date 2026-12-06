@@ -111,3 +111,17 @@ noshow_late = "<i>⚠️ It starts in less than 24 hours: the organizer can no l
 noshow_notify = """👋 {name} withdrew from your game
 {session}
 Signed up: {players}"""
+btn_poll_yes = "📊 Post poll"
+btn_poll_no = "No thanks"
+poll_offer = """📊 Post a poll in the group so the others can say they're coming?
+It closes {closes}, shortly before TwojTenis stops allowing cancellations. Everyone who votes yes is signed up for the game."""
+poll_question = """🏸 {club}: {when}
+Courts: {courts}
+Organizer: {organizer}"""
+poll_description = "Closes {closes}. Everyone who votes yes is signed up for the game."
+poll_yes = "Yes ✅"
+poll_yes_plus = "Yes +1 ✅✅"
+poll_no = "No 😢"
+poll_posted = "✅ Poll posted in the group. It closes {closes}."
+poll_already = "👌 This booking already has a poll."
+poll_failed = "⚠️ I couldn't post the poll. The booking itself is fine; post one by hand if you want."

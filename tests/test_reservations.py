@@ -6,8 +6,8 @@ import pytest
 from aiogram.exceptions import TelegramNetworkError
 from twojtenis_mcp.models import ApiErrorException
 
+from badminton_bot import booking_polls, twojtenis
 from badminton_bot import reservations as r
-from badminton_bot import twojtenis
 from badminton_bot.dates import WARSAW
 from badminton_bot.i18n import t
 
@@ -467,7 +467,7 @@ def test_reason_is_readable(body, expected):
 async def test_confirmation_dispatches_by_command_without_a_token(state, monkeypatch):
     seen = []
 
-    async def ping(message, db, user_id, payload, lang):
+    async def ping(message, db, user_id, payload, lang, *, store):
         seen.append((user_id, payload, lang))
 
     monkeypatch.setitem(r.ACTIONS, "ping", ping)
@@ -481,7 +481,7 @@ async def test_confirmation_dispatches_by_command_without_a_token(state, monkeyp
 async def test_confirmation_needing_a_token_still_asks_for_registration(state, monkeypatch):
     called = []
 
-    async def book(message, db, user_id, payload, lang, *, token):
+    async def book(message, db, user_id, payload, lang, *, token, store):
         called.append(token)
 
     monkeypatch.setitem(r.ACTIONS, "book", book)
@@ -496,3 +496,23 @@ async def test_confirmation_for_an_unknown_command_says_expired(state):
     cb = Callback(f"confirm:{pending}")
     await r.confirmation(cb, Db(), state)
     assert cb.message.sent == [t("expired", "en")]
+
+
+async def test_a_successful_booking_offers_the_group_poll_when_a_group_is_set(
+    api, logged_in, monkeypatch
+):
+    monkeypatch.setattr(booking_polls, "now", lambda: NOW)
+    msg = Msg()
+    await r.book(msg, NS(args="12.12 18-20 1 2"), logged_in, BLONIA, "badminton", -1001)
+    cb = Callback(msg.keyboard.inline_keyboard[0][0].callback_data)
+    await r.confirmation(cb, Db(), logged_in)
+    assert len(cb.message.sent) == 2 and "Fri 11.12 17:30" in cb.message.sent[1]
+    assert cb.message.keyboard.inline_keyboard[0][0].text == t("btn_poll_yes", "en")
+
+
+async def test_a_booking_without_a_group_offers_no_poll(api, logged_in):
+    msg = Msg()
+    await r.book(msg, NS(args="12.12 18-20 1 2"), logged_in, BLONIA, "badminton")
+    cb = Callback(msg.keyboard.inline_keyboard[0][0].callback_data)
+    await r.confirmation(cb, Db(), logged_in)
+    assert len(cb.message.sent) == 1

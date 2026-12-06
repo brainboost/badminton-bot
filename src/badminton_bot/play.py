@@ -172,7 +172,7 @@ async def tell_organizer(message: Message, s: dict, text: str) -> None:
         log.warning("could not tell organizer %s", s["organizer_id"], exc_info=True)
 
 
-async def _do_play(message: Message, db, user_id: int, payload: dict, lang: str) -> None:
+async def _do_play(message: Message, db, user_id: int, payload: dict, lang: str, **_) -> None:
     s = await db.session_of(payload["reservation_id"])
     if not s or started(s):
         await message.answer(t("play_gone", lang))
@@ -214,7 +214,7 @@ async def noshow_cmd(
     await present(message, store, message.from_user, found, "noshow", lang)
 
 
-async def _do_noshow(message: Message, db, user_id: int, payload: dict, lang: str) -> None:
+async def _do_noshow(message: Message, db, user_id: int, payload: dict, lang: str, **_) -> None:
     s = await db.session_of(payload["reservation_id"])
     if not s or started(s):
         await message.answer(t("play_gone", lang))

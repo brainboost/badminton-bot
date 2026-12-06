@@ -32,7 +32,19 @@ from chatgpt_md_converter import telegram_format
 from pydantic_ai.exceptions import FallbackExceptionGroup
 from pydantic_ai.models import Model
 
-from . import cloudflare, clubs, config, dates, history, liquid, llm, play, reservations, show
+from . import (
+    booking_polls,
+    cloudflare,
+    clubs,
+    config,
+    dates,
+    history,
+    liquid,
+    llm,
+    play,
+    reservations,
+    show,
+)
 from .db import Db
 from .i18n import lang_of, t
 from .rag import evals
@@ -402,6 +414,7 @@ dp = Dispatcher()
 dp.update.outer_middleware(DbMiddleware())
 dp.include_router(reservations.router)  # first: a pasted login URL must not reach chat
 dp.include_router(play.router)
+dp.include_router(booking_polls.router)
 dp.include_router(router)
 
 
@@ -425,6 +438,7 @@ async def main() -> None:
         rag_eval=rag_eval if rag_eval in ("off", "log", "feedback") else "log",
         rag_debug=rag_debug,
         admin_ids=admin_ids,
+        poll_chat_id=config.int_or_zero(os.environ.get("POLL_CHAT_ID", "")),
         club_id=os.environ.get("DEFAULT_CLUB_ID", clubs.DEFAULT_CLUB_ID),
         sport=os.environ.get("DEFAULT_SPORT", clubs.DEFAULT_SPORT),
         store=State(boto3.resource("dynamodb").Table(table)) if table else None,

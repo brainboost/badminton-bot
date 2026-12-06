@@ -111,3 +111,17 @@ noshow_late = "<i>⚠️ Gra zaczyna się za mniej niż 24 godziny: organizator 
 noshow_notify = """👋 {name} wypisuje się z Twojej gry
 {session}
 Zapisanych: {players}"""
+btn_poll_yes = "📊 Opublikuj ankietę"
+btn_poll_no = "Nie, dziękuję"
+poll_offer = """📊 Opublikować w grupie ankietę, żeby inni mogli się zapisać?
+Zamyka się {closes}, krótko przed końcem możliwości odwołania w TwojTenis. Kto zagłosuje „tak”, zostanie zapisany na grę."""
+poll_question = """🏸 {club}: {when}
+Korty: {courts}
+Organizator: {organizer}"""
+poll_description = "Zamyka się {closes}. Kto zagłosuje „tak”, zostanie zapisany na grę."
+poll_yes = "Tak ✅"
+poll_yes_plus = "Tak +1 ✅✅"
+poll_no = "Nie 😢"
+poll_posted = "✅ Ankieta opublikowana w grupie. Zamyka się {closes}."
+poll_already = "👌 Ta rezerwacja ma już ankietę."
+poll_failed = "⚠️ Nie udało się opublikować ankiety. Rezerwacja jest w porządku; możesz dodać ankietę ręcznie."
