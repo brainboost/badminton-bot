@@ -9,6 +9,7 @@ from twojtenis_mcp.models import ApiErrorException
 from badminton_bot import reservations as r
 from badminton_bot import twojtenis
 from badminton_bot.dates import WARSAW
+from badminton_bot.i18n import t
 
 BLONIA = "958662f0-0bd2-4fdc-8bef-bb2d69761adb"
 NOW = datetime(2026, 12, 5, 18, 0, tzinfo=WARSAW)  # a Saturday
@@ -461,3 +462,37 @@ async def test_delete_that_finds_nothing_says_so(api, logged_in, monkeypatch):
 )
 def test_reason_is_readable(body, expected):
     assert r._reason(ApiErrorException("HTTP_ERROR", "HTTP 409", {"body": body})) == expected
+
+
+async def test_confirmation_dispatches_by_command_without_a_token(state, monkeypatch):
+    seen = []
+
+    async def ping(message, db, user_id, payload, lang):
+        seen.append((user_id, payload, lang))
+
+    monkeypatch.setitem(r.ACTIONS, "ping", ping)
+    pending = state.add_pending(user_id=5, chat_id=5, command="ping", payload={"x": 1})
+    cb = Callback(f"confirm:{pending}")
+    await r.confirmation(cb, Db(), state)  # no TwojTenis token stored
+    assert seen == [(5, {"x": 1}, "en")]
+    assert cb.message.sent == []
+
+
+async def test_confirmation_needing_a_token_still_asks_for_registration(state, monkeypatch):
+    called = []
+
+    async def book(message, db, user_id, payload, lang, *, token):
+        called.append(token)
+
+    monkeypatch.setitem(r.ACTIONS, "book", book)
+    pending = state.add_pending(user_id=5, chat_id=5, command="book", payload={})
+    cb = Callback(f"confirm:{pending}")
+    await r.confirmation(cb, Db(), state)
+    assert called == [] and cb.message.sent == [t("not_registered", "en")]
+
+
+async def test_confirmation_for_an_unknown_command_says_expired(state):
+    pending = state.add_pending(user_id=5, chat_id=5, command="nope", payload={})
+    cb = Callback(f"confirm:{pending}")
+    await r.confirmation(cb, Db(), state)
+    assert cb.message.sent == [t("expired", "en")]

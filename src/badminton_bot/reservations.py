@@ -8,6 +8,7 @@ import html
 import json
 import logging
 import re
+from collections.abc import Awaitable, Callable
 from datetime import date, datetime, time, timedelta
 from urllib.parse import parse_qs, urlsplit
 
@@ -130,7 +131,7 @@ async def _bookings(token: str) -> list[dict]:
     return sorted(live, key=lambda b: (b["date"], b["start_time"], b["location_name"] or ""))
 
 
-async def _ask(
+async def ask(
     message: Message, store: State, user_id: int, command: str, payload: dict, text: str
 ) -> None:
     pending = store.add_pending(
@@ -259,7 +260,7 @@ async def book(
     text = t("confirm_book", lang, items=items, description=html.escape(description))
     if datetime.combine(day, start, dates.WARSAW) - CANCEL_NOTICE <= now():
         text += "\n" + t("book_no_cancel", lang)
-    await _ask(
+    await ask(
         message,
         store,
         user_id,
@@ -296,10 +297,10 @@ async def delete(message: Message, command: CommandObject, store: State) -> None
             )
             return
         text += "\n" + t("cancel_until", lang, time=f"{when:%d.%m %H:%M}")
-    await _ask(message, store, user_id, "delete", {"id": wanted, "item": _line(found)}, text)
+    await ask(message, store, user_id, "delete", {"id": wanted, "item": _line(found)}, text)
 
 
-async def _do_book(message: Message, db, token: str, user_id: int, payload: dict, lang: str):
+async def _do_book(message: Message, db, user_id: int, payload: dict, lang: str, *, token: str):
     api = twojtenis.reservations_api(payload["description"])
     result = await api.make_bulk_reservation(
         club_id=payload["club_id"], court_bookings=payload["courts"], access_token=token
@@ -331,7 +332,7 @@ async def _do_book(message: Message, db, token: str, user_id: int, payload: dict
         await message.answer(t("book_partial", lang, items=items))
 
 
-async def _do_delete(message: Message, db, token: str, payload: dict, lang: str):
+async def _do_delete(message: Message, db, user_id: int, payload: dict, lang: str, *, token: str):
     result = await twojtenis.reservations_api().delete_reservation(
         booking_id=payload["id"], access_token=token
     )
@@ -360,16 +361,29 @@ async def confirmation(callback: CallbackQuery, db, store: State) -> None:
     if action == "cancel":
         await message.answer(t("cancelled", lang))
         return
-    if not (token := store.get_token(user_id)):
-        await message.answer(t("not_registered", lang))
+    run = ACTIONS.get(pending["command"])
+    if not run:  # the item is consumed already: nothing left to run
+        await message.answer(t("expired", lang))
         return
+    extra = {}
+    if pending["command"] in NEEDS_TOKEN:
+        if not (token := store.get_token(user_id)):
+            await message.answer(t("not_registered", lang))
+            return
+        extra["token"] = token
     try:
-        if pending["command"] == "book":
-            await _do_book(message, db, token, user_id, pending["payload"], lang)
-        else:
-            await _do_delete(message, db, token, pending["payload"], lang)
+        await run(message, db, user_id, pending["payload"], lang, **extra)
     except ApiErrorException as e:
         await _failed(message, store, user_id, lang, e)
-    except Exception:  # the request may have gone through: never "try again"
-        await message.answer(t("twojtenis_unavailable", lang))
+    except Exception:
+        if (
+            pending["command"] in NEEDS_TOKEN
+        ):  # the request may have gone through: never "try again"
+            await message.answer(t("twojtenis_unavailable", lang))
         raise  # on_error logs it; it sends nothing for a button press
+
+
+# What a confirmed button runs, by the pending item's command. Other modules add their own
+# (play.py registers "play" and "noshow"). Actions in NEEDS_TOKEN get the user's TwojTenis token.
+ACTIONS: dict[str, Callable[..., Awaitable[None]]] = {"book": _do_book, "delete": _do_delete}
+NEEDS_TOKEN = frozenset({"book", "delete"})
