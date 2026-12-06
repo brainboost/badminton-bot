@@ -16,7 +16,7 @@ def test_stack():
         )
     )
 
-    template.resource_count_is("AWS::Lambda::Function", 5)
+    template.resource_count_is("AWS::Lambda::Function", 6)
     template.has_resource_properties(
         "AWS::Lambda::Function",
         {
@@ -39,9 +39,17 @@ def test_stack():
         {"Runtime": "python3.13", "Handler": "badminton_bot.handlers.refresh", "Timeout": 300},
     )
     # A failed run is not retried: the next one is 30 minutes away.
-    # Refresh, worker and both poll jobs: no async retries.
+    # Refresh, worker, both weekly poll jobs and the booking polls job: no async retries.
     template.resource_properties_count_is(
-        "AWS::Lambda::EventInvokeConfig", {"MaximumRetryAttempts": 0}, 4
+        "AWS::Lambda::EventInvokeConfig", {"MaximumRetryAttempts": 0}, 5
+    )
+    # Booking polls: the close job runs every 20 minutes.
+    template.has_resource_properties(
+        "AWS::Lambda::Function",
+        {"Handler": "badminton_bot.handlers.booking_polls_close", "Timeout": 60},
+    )
+    template.has_resource_properties(
+        "AWS::Scheduler::Schedule", {"ScheduleExpression": "rate(20 minutes)"}
     )
     # Weekly poll: posted Sunday 20:00, stopped Friday 12:00 (Warsaw), template id as input.
     for handler, cron, poll_input in [

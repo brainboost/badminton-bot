@@ -6,7 +6,7 @@ act on the headcount. Spec: docs/superpowers/specs/2026-12-06-play-noshow-polls-
 
 import html
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from aiogram import Router
 from aiogram.exceptions import TelegramAPIError
@@ -14,37 +14,15 @@ from aiogram.types import Message, PollAnswer
 
 from . import clubs, dates, reservations
 from .i18n import t
+from .poll_close import cancel_deadline, close_at, start_of
 from .state import State
 
 log = logging.getLogger(__name__)
 router = Router()
 
-TICK_MINUTES = 20  # how often the close job runs (infra reads this)
-# Longer than a tick, so a late tick still closes before the deadline.
-CLOSE_MARGIN = timedelta(minutes=TICK_MINUTES + 10)
-CANCEL_NOTICE = timedelta(hours=24)  # TwojTenis's cancel_until
-
 
 def now() -> datetime:
     return datetime.now(dates.WARSAW)
-
-
-def start_of(booking: dict) -> datetime:
-    day, clock = booking["date"][:10], booking["start_time"][:5]
-    return datetime.fromisoformat(f"{day}T{clock}").replace(tzinfo=dates.WARSAW)
-
-
-def cancel_deadline(booking: dict, start: datetime) -> datetime:
-    """When TwojTenis stops allowing a cancel: its `cancel_until` (naive means Warsaw time), else
-    24 h before the start."""
-    if not (raw := booking.get("cancel_until")):
-        return start - CANCEL_NOTICE
-    when = datetime.fromisoformat(raw)
-    return when.astimezone(dates.WARSAW) if when.tzinfo else when.replace(tzinfo=dates.WARSAW)
-
-
-def close_at(deadline: datetime) -> datetime:
-    return deadline - CLOSE_MARGIN
 
 
 async def offer(

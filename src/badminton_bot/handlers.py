@@ -11,8 +11,19 @@ from datetime import UTC, datetime
 
 import boto3
 
-from . import cloudflare, config, dates, history, liquid, polls, schedule, telegram, twojtenis
+from . import (
+    cloudflare,
+    config,
+    dates,
+    history,
+    liquid,
+    polls,
+    schedule,
+    telegram,
+    twojtenis,
+)
 from .db import Db
+from .poll_close import close_due
 from .rag import evals
 from .state import State
 
@@ -127,6 +138,11 @@ def poll_post(event, context):
 def poll_close(event, context):
     """EventBridge: stop the poll and tell the admins how many players it adds up to."""
     asyncio.run(_poll_close(event["poll"]))
+
+
+def booking_polls_close(event, context):
+    """EventBridge, every poll_close.TICK_MINUTES: close the per-booking polls that are due."""
+    asyncio.run(_booking_polls_close())
 
 
 def _dm_admins(token: str, admins: frozenset[int], text: str) -> int:
@@ -260,5 +276,15 @@ async def _refresh() -> None:
         now = datetime.now(UTC)
         await db.delete_old_activity(now - history.RETENTION)
         await db.delete_old_rag_evals(now - evals.RETENTION)
+    finally:
+        await db.close()
+
+
+async def _booking_polls_close() -> None:
+    cfg = config.load()
+    db = await Db.connect(cfg.database_url)
+    try:
+        closed = await close_due(db, cfg.bot_token, datetime.now(UTC))
+        log.info("booking polls closed", extra={"closed": closed})
     finally:
         await db.close()

@@ -125,3 +125,15 @@ poll_no = "Nie 😢"
 poll_posted = "✅ Ankieta opublikowana w grupie. Zamyka się {closes}."
 poll_already = "👌 Ta rezerwacja ma już ankietę."
 poll_failed = "⚠️ Nie udało się opublikować ankiety. Rezerwacja jest w porządku; możesz dodać ankietę ręcznie."
+poll_closed = """📊 <b>Ankieta zamknięta</b>
+{game}
+Zapisanych: {players} · miejsca dla {capacity} na {courts} kortach
+{verdict}
+TwojTenis pozwala odwołać do {deadline}."""
+poll_closed_skipped = """
+Nie udało się zapisać: {names}."""
+verdict_cancel = "Mało graczy: rozważ odwołanie kortu."
+verdict_fits = "Wszyscy się mieszczą."
+verdict_ok = "W porządku: rotacja pokryje {extra} nadwyżki."
+verdict_borderline = "Nadwyżka {extra}: granica, rozważ dobranie kortu."
+verdict_book = "Nadwyżka {extra}: zarezerwuj jeszcze jeden kort."

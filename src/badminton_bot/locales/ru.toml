@@ -125,3 +125,15 @@ poll_no = "Нет 😢"
 poll_posted = "✅ Опрос опубликован в группе. Закроется {closes}."
 poll_already = "👌 У этой брони уже есть опрос."
 poll_failed = "⚠️ Не удалось создать опрос. Бронь в порядке; при желании создайте опрос вручную."
+poll_closed = """📊 <b>Опрос закрыт</b>
+{game}
+Записано: {players} · мест на {capacity} на {courts} кортах
+{verdict}
+TwojTenis разрешает отмену до {deadline}."""
+poll_closed_skipped = """
+Не удалось записать: {names}."""
+verdict_cancel = "Мало игроков: подумайте об отмене корта."
+verdict_fits = "Все помещаются."
+verdict_ok = "Нормально: ротация покроет лишних ({extra})."
+verdict_borderline = "Лишних {extra}: на грани, подумайте о ещё одном корте."
+verdict_book = "Лишних {extra}: забронируйте ещё один корт."

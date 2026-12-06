@@ -125,3 +125,15 @@ poll_no = "No 😢"
 poll_posted = "✅ Poll posted in the group. It closes {closes}."
 poll_already = "👌 This booking already has a poll."
 poll_failed = "⚠️ I couldn't post the poll. The booking itself is fine; post one by hand if you want."
+poll_closed = """📊 <b>Poll closed</b>
+{game}
+Signed up: {players} · room for {capacity} on {courts} courts
+{verdict}
+TwojTenis allows cancelling until {deadline}."""
+poll_closed_skipped = """
+Could not sign up: {names}."""
+verdict_cancel = "Few players: consider cancelling a court."
+verdict_fits = "Everyone fits."
+verdict_ok = "Fine: rotation covers the {extra} extra."
+verdict_borderline = "{extra} extra: borderline, consider booking one more court."
+verdict_book = "{extra} extra: book one more court."

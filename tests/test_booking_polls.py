@@ -1,4 +1,4 @@
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time
 from types import SimpleNamespace as NS
 
 import pytest
@@ -100,18 +100,6 @@ async def offer(made, state, msg=None, chat=GROUP):
     msg = msg or Msg()
     await bp.offer(msg, state, 5, made, BLONIA, "badminton", chat, "en")
     return msg
-
-
-def test_close_is_the_cancel_deadline_minus_a_margin_longer_than_the_tick():
-    deadline = datetime(2026, 12, 11, 19, 0, tzinfo=WARSAW)
-    assert bp.close_at(deadline) == datetime(2026, 12, 11, 18, 30, tzinfo=WARSAW)
-    assert bp.CLOSE_MARGIN > timedelta(minutes=bp.TICK_MINUTES)
-
-
-def test_cancel_deadline_reads_naive_warsaw_time_and_falls_back_to_24h_before_start():
-    start = datetime(2026, 12, 12, 19, 0, tzinfo=WARSAW)
-    assert bp.cancel_deadline(booking(), start) == datetime(2026, 12, 11, 19, 0, tzinfo=WARSAW)
-    assert bp.cancel_deadline(booking(cancel_until=None), start) == start - timedelta(hours=24)
 
 
 async def test_a_booking_days_ahead_gets_an_offer(state):
