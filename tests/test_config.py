@@ -95,3 +95,16 @@ def test_cloudflare_fallbacks_in_order_skipping_incomplete_pairs(monkeypatch):
 def test_liquid_api_key_optional(monkeypatch):
     assert _load_with(monkeypatch, {}).liquid_api_key == ""
     assert _load_with(monkeypatch, {"liquid_api_key": "lq"}).liquid_api_key == "lq"
+
+
+def test_club_and_sport_default_to_blonia_badminton(monkeypatch):
+    cfg = _load_with(monkeypatch, {})
+    assert (cfg.default_club_id, cfg.default_sport) == (
+        "958662f0-0bd2-4fdc-8bef-bb2d69761adb",
+        "badminton",
+    )
+
+
+def test_club_and_sport_can_be_overridden(monkeypatch):
+    cfg = _load_with(monkeypatch, {"default_club_id": "club-2", "default_sport": "padel"})
+    assert (cfg.default_club_id, cfg.default_sport) == ("club-2", "padel")

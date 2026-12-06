@@ -120,7 +120,9 @@ The chat falls through its list in order, with a 60 s timeout per model. An Open
 | `rag_eval` | no | `off`, `log` (default) or `feedback` |
 | `rag_debug` | no | `on` appends scores and sources to every answer |
 | `admin_ids` | no | Comma-separated Telegram ids allowed to use `/rag` and receive poll DMs |
-| `poll_chat_id` | no | Group chat for the weekly poll |
+| `poll_chat_id` | no | Group chat for the weekly poll and the per-booking polls |
+| `default_club_id` | no | Club the commands use when none is named; default Błonia Sport |
+| `default_sport` | no | Sport the commands use when none is named; default `badminton` |
 | `deepseek_api_key` | no | Read by `ingest.py` only, never by Lambda |
 
 ## Estimated running cost

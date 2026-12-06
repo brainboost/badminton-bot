@@ -220,7 +220,9 @@ async def list_bookings(message: Message, db, store: State) -> None:
 
 
 @router.message(Command("book"))
-async def book(message: Message, command: CommandObject, store: State) -> None:
+async def book(
+    message: Message, command: CommandObject, store: State, club_id: str, sport: str
+) -> None:
     lang, user_id = lang_of(message.from_user), message.from_user.id
     if not await _token(message, store, user_id):
         return
@@ -229,7 +231,7 @@ async def book(message: Message, command: CommandObject, store: State) -> None:
         return
     day, start, end, numbers, description = parsed
     try:
-        schedule = await twojtenis.schedule_fetcher()(day)  # live: the cache lags by 30 min
+        schedule = await twojtenis.schedule_fetcher(club_id)(day)  # live: the cache lags by 30 min
     except ApiErrorException as e:
         await _failed(message, store, user_id, lang, e)
         return
@@ -258,7 +260,12 @@ async def book(message: Message, command: CommandObject, store: State) -> None:
     if datetime.combine(day, start, dates.WARSAW) - CANCEL_NOTICE <= now():
         text += "\n" + t("book_no_cancel", lang)
     await _ask(
-        message, store, user_id, "book", {"courts": courts, "description": description}, text
+        message,
+        store,
+        user_id,
+        "book",
+        {"courts": courts, "description": description, "club_id": club_id, "sport": sport},
+        text,
     )
 
 
@@ -295,7 +302,7 @@ async def delete(message: Message, command: CommandObject, store: State) -> None
 async def _do_book(message: Message, db, token: str, user_id: int, payload: dict, lang: str):
     api = twojtenis.reservations_api(payload["description"])
     result = await api.make_bulk_reservation(
-        club_id=twojtenis.CLUB_ID, court_bookings=payload["courts"], access_token=token
+        club_id=payload["club_id"], court_bookings=payload["courts"], access_token=token
     )
     made = result["reservations"]
     if not made:  # an empty answer proves nothing either way
@@ -306,7 +313,8 @@ async def _do_book(message: Message, db, token: str, user_id: int, payload: dict
             await db.add_reservation(
                 reservation_id=b["id"],
                 user_id=user_id,
-                club_id=twojtenis.CLUB_ID,
+                club_id=payload["club_id"],
+                sport=payload["sport"],
                 location_id=b["location_id"],
                 court=b["location_name"],
                 date=b["date"][:10],

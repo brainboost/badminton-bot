@@ -104,6 +104,8 @@ async def _work(update: dict) -> None:
             rag_eval=cfg.rag_eval,
             rag_debug=cfg.rag_debug,
             admin_ids=cfg.admin_ids,
+            club_id=cfg.default_club_id,
+            sport=cfg.default_sport,
             # not `state`: aiogram uses that name for its FSM context
             store=State(boto3.resource("dynamodb").Table(cfg.table_name)),
         )
@@ -247,9 +249,12 @@ async def _poll_close(poll_id: str) -> None:
 
 
 async def _refresh() -> None:
-    db = await Db.connect(config.load().database_url)
+    cfg = config.load()
+    db = await Db.connect(cfg.database_url)
     try:
-        rows = await schedule.refresh(db, twojtenis.schedule_fetcher(), dates.today())
+        rows = await schedule.refresh(
+            db, twojtenis.schedule_fetcher(cfg.default_club_id), dates.today()
+        )
         log.info("schedule refreshed", extra={"rows": rows})
         now = datetime.now(UTC)
         await db.delete_old_activity(now - history.RETENTION)

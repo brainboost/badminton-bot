@@ -32,7 +32,7 @@ from chatgpt_md_converter import telegram_format
 from pydantic_ai.exceptions import FallbackExceptionGroup
 from pydantic_ai.models import Model
 
-from . import cloudflare, config, dates, history, liquid, llm, reservations, show
+from . import cloudflare, clubs, config, dates, history, liquid, llm, reservations, show
 from .db import Db
 from .i18n import lang_of, t
 from .rag import evals
@@ -237,8 +237,12 @@ async def level(callback: CallbackQuery, db: Db, user: dict) -> None:
 
 
 @router.message(Command("show"))
-async def show_command(message: Message, command: CommandObject, db: Db) -> None:
-    text = await show.reply(db, command.args or "", lang_of(message.from_user), dates.today())
+async def show_command(
+    message: Message, command: CommandObject, db: Db, club_id: str, sport: str
+) -> None:
+    text = await show.reply(
+        db, command.args or "", lang_of(message.from_user), dates.today(), club_id, sport
+    )
     await message.answer(text)
 
 
@@ -420,6 +424,8 @@ async def main() -> None:
         rag_eval=rag_eval if rag_eval in ("off", "log", "feedback") else "log",
         rag_debug=rag_debug,
         admin_ids=admin_ids,
+        club_id=os.environ.get("DEFAULT_CLUB_ID", clubs.DEFAULT_CLUB_ID),
+        sport=os.environ.get("DEFAULT_SPORT", clubs.DEFAULT_SPORT),
         store=State(boto3.resource("dynamodb").Table(table)) if table else None,
     )
 

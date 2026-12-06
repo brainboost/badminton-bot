@@ -10,6 +10,7 @@ from badminton_bot import reservations as r
 from badminton_bot import twojtenis
 from badminton_bot.dates import WARSAW
 
+BLONIA = "958662f0-0bd2-4fdc-8bef-bb2d69761adb"
 NOW = datetime(2026, 12, 5, 18, 0, tzinfo=WARSAW)  # a Saturday
 
 
@@ -57,7 +58,7 @@ class Db:
 def booking(id="b1", day="2026-12-12", court="Badminton 1"):
     return {
         "id": id,
-        "club_id": twojtenis.CLUB_ID,
+        "club_id": BLONIA,
         "location_id": "loc1",
         "location_name": court,
         "date": day,
@@ -115,7 +116,7 @@ def api(monkeypatch):
         ]
         return {"data": {"availability": courts}}
 
-    monkeypatch.setattr(twojtenis, "schedule_fetcher", lambda: fetch)
+    monkeypatch.setattr(twojtenis, "schedule_fetcher", lambda club_id: fetch)
     monkeypatch.setattr(r, "now", lambda: NOW)
     return fake
 
@@ -150,7 +151,7 @@ def test_parse_booking(arg, expected):
 
 async def test_book_asks_first_then_books_once(api, logged_in):
     msg, db = Msg(), Db()
-    await r.book(msg, NS(args="12.12 18-20 1 2"), logged_in)
+    await r.book(msg, NS(args="12.12 18-20 1 2"), logged_in, BLONIA, "badminton")
     assert api.calls == [] and "Badminton 1" in msg.sent[0] and "12.12.2026" in msg.sent[0]
     confirm = msg.keyboard.inline_keyboard[0][0].callback_data
 
@@ -167,13 +168,14 @@ async def test_book_asks_first_then_books_once(api, logged_in):
         "end_time": "20:00",
     }
     assert [row["reservation_id"] for row in db.added] == ["new0", "new1"]
+    assert {(row["club_id"], row["sport"]) for row in db.added} == {(BLONIA, "badminton")}
     assert "new0" in cb.message.sent[0]
 
 
 async def test_book_refuses_taken_slot_and_unknown_court(api, logged_in):
     msg = Msg()
-    await r.book(msg, NS(args="12.12 19:30-21 1"), logged_in)
-    await r.book(msg, NS(args="12.12 18-19 9"), logged_in)
+    await r.book(msg, NS(args="12.12 19:30-21 1"), logged_in, BLONIA, "badminton")
+    await r.book(msg, NS(args="12.12 18-19 9"), logged_in, BLONIA, "badminton")
     assert "taken" in msg.sent[0] and "9" in msg.sent[1] and api.calls == []
 
 
@@ -215,7 +217,7 @@ async def test_list(api, logged_in):
 async def test_without_token_nothing_is_called(api, state):
     msg = Msg()
     await r.list_bookings(msg, Db(), state)
-    await r.book(msg, NS(args="12.12 18-19 1"), state)
+    await r.book(msg, NS(args="12.12 18-19 1"), state, BLONIA, "badminton")
     assert all("/register" in text for text in msg.sent) and len(msg.sent) == 2
 
 
@@ -228,7 +230,7 @@ async def test_rejected_token_is_deleted(api, logged_in):
 
 async def test_network_error_while_booking_is_not_retried(api, logged_in):
     msg = Msg()
-    await r.book(msg, NS(args="12.12 18-19 1"), logged_in)
+    await r.book(msg, NS(args="12.12 18-19 1"), logged_in, BLONIA, "badminton")
     api.error = ApiErrorException("REQUEST_FAILED", "timeout")
     cb = Callback(msg.keyboard.inline_keyboard[0][0].callback_data)
     await r.confirmation(cb, Db(), logged_in)
@@ -322,7 +324,7 @@ async def test_dispatcher_routes_to_reservations(state, monkeypatch, text, handl
 
 async def _confirm_booking(logged_in, cb_message_cls=Msg):
     msg = Msg()
-    await r.book(msg, NS(args="12.12 18-19 1"), logged_in)
+    await r.book(msg, NS(args="12.12 18-19 1"), logged_in, BLONIA, "badminton")
     cb = Callback(msg.keyboard.inline_keyboard[0][0].callback_data)
     cb.message = cb_message_cls()
     return cb
@@ -367,7 +369,7 @@ async def test_server_error_may_have_gone_through(api, logged_in):
 
 async def test_description_is_confirmed_and_sent(api, logged_in):
     msg = Msg()
-    await r.book(msg, NS(args="12.12 18-19 1 <b>6"), logged_in)
+    await r.book(msg, NS(args="12.12 18-19 1 <b>6"), logged_in, BLONIA, "badminton")
     assert "Description: &lt;b&gt;6" in msg.sent[0]
     await r.confirmation(
         Callback(msg.keyboard.inline_keyboard[0][0].callback_data), Db(), logged_in
@@ -393,7 +395,7 @@ async def test_partial_result_names_the_missing_court(api, logged_in, monkeypatc
         return {"success": True, "reservations": [{**court_bookings[0], "id": "n", "price": 60.0}]}
 
     msg = Msg()
-    await r.book(msg, NS(args="12.12 18-19 1 2"), logged_in)
+    await r.book(msg, NS(args="12.12 18-19 1 2"), logged_in, BLONIA, "badminton")
     monkeypatch.setattr(api, "make_bulk_reservation", one)
     cb = Callback(msg.keyboard.inline_keyboard[0][0].callback_data)
     await r.confirmation(cb, Db(), logged_in)
@@ -426,7 +428,7 @@ async def test_delete_past_deadline_has_no_buttons(api, logged_in):
 
 async def test_book_within_a_day_warns(api, logged_in):
     msg = Msg()
-    await r.book(msg, NS(args="tomorrow 9-10 1"), logged_in)
+    await r.book(msg, NS(args="tomorrow 9-10 1"), logged_in, BLONIA, "badminton")
     assert "24 hours" in msg.sent[0]
 
 

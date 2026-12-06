@@ -80,7 +80,7 @@ def test_refresh_writes_eight_days(fake_db, monkeypatch, schedule_response):
     async def fetch(day):
         return schedule_response
 
-    monkeypatch.setattr(handlers.twojtenis, "schedule_fetcher", lambda: fetch)
+    monkeypatch.setattr(handlers.twojtenis, "schedule_fetcher", lambda club_id: fetch)
     monkeypatch.setattr(handlers.schedule.asyncio, "sleep", lambda _: _noop())
     handlers.refresh({}, None)
     assert len(fake_db.upserts) == 8
@@ -93,7 +93,7 @@ def test_refresh_deletes_old_rag_evals(fake_db, monkeypatch, schedule_response):
     async def fetch(day):
         return schedule_response
 
-    monkeypatch.setattr(handlers.twojtenis, "schedule_fetcher", lambda: fetch)
+    monkeypatch.setattr(handlers.twojtenis, "schedule_fetcher", lambda club_id: fetch)
     monkeypatch.setattr(handlers.schedule.asyncio, "sleep", lambda _: _noop())
     handlers.refresh({}, None)
     age = datetime.now(UTC) - fake_db.rag_evals_before
@@ -104,7 +104,7 @@ def test_refresh_failure_closes_db_and_raises(fake_db, monkeypatch):
     async def fetch(day):
         raise RuntimeError("TwojTenis down")
 
-    monkeypatch.setattr(handlers.twojtenis, "schedule_fetcher", lambda: fetch)
+    monkeypatch.setattr(handlers.twojtenis, "schedule_fetcher", lambda club_id: fetch)
     with pytest.raises(RuntimeError):
         handlers.refresh({}, None)
     assert fake_db.closed

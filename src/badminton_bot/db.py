@@ -38,10 +38,10 @@ ON CONFLICT (club_id, date, location_id, time_slot) DO UPDATE SET
 
 
 _ADD_RESERVATION = """
-INSERT INTO reservations (reservation_id, user_id, club_id, location_id, court, date,
+INSERT INTO reservations (reservation_id, user_id, club_id, sport, location_id, court, date,
                           time_start, time_end)
-VALUES (%(reservation_id)s, %(user_id)s, %(club_id)s, %(location_id)s, %(court)s, %(date)s,
-        %(time_start)s, %(time_end)s)
+VALUES (%(reservation_id)s, %(user_id)s, %(club_id)s, %(sport)s, %(location_id)s, %(court)s,
+        %(date)s, %(time_start)s, %(time_end)s)
 ON CONFLICT (reservation_id) DO NOTHING
 """
 
