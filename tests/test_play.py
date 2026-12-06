@@ -69,18 +69,28 @@ class Db:
     def __init__(self, found=None, registered=False):
         self.found = found or []
         self.registered = registered
-        self.queries, self.registrations = [], []
+        self.queries, self.registrations, self.withdrawals = [], [], []
 
     async def sessions(self, **kw):
         self.queries.append(kw)
         return self.found
 
     async def session_of(self, reservation_id):
-        return next((s for s in self.found if s["id"] == reservation_id), None)
+        return next((s for s in self.found + self.mine if s["id"] == reservation_id), None)
 
     async def register_player(self, reservation_id, player_id):
         self.registrations.append((reservation_id, player_id))
         return not self.registered
+
+    mine: list = []  # the sessions the user is signed up for (registrations_of)
+    withdrawn: bool = True  # what withdraw_player answers
+
+    async def registrations_of(self, player_id, from_day):
+        return self.mine
+
+    async def withdraw_player(self, reservation_id, player_id):
+        self.withdrawals.append((reservation_id, player_id))
+        return self.withdrawn
 
 
 @pytest.fixture(autouse=True)
@@ -197,3 +207,67 @@ async def test_a_game_already_started_is_gone(state):
     cb = Callback(press(msg))
     await r.confirmation(cb, db, state)  # session 10 is now a past game in `db`
     assert db.registrations == [] and cb.message.sent == [t("play_gone", "en")]
+
+
+# --- /noshow
+
+
+async def noshow_cmd(arg, db, state, msg=None):
+    msg = msg or Msg()
+    await play.noshow_cmd(msg, NS(args=arg), db, state, BLONIA, "badminton")
+    return msg
+
+
+async def test_noshow_without_registrations(state):
+    db = Db()
+    db.mine = []
+    msg = await noshow_cmd("", db, state)
+    assert msg.sent == [t("noshow_none", "en")]
+
+
+async def test_noshow_confirms_then_withdraws_and_tells_the_organizer(state):
+    db, bot = Db(), Bot()
+    db.mine = [session(players=3)]
+    msg = await noshow_cmd("", db, state, Msg(bot=bot))
+    assert db.withdrawals == [] and "Withdraw" in msg.sent[0]
+    cb = Callback(press(msg), bot=bot)
+    await r.confirmation(cb, db, state)
+    assert db.withdrawals == [(10, 5)]
+    assert cb.message.sent == [
+        t("noshow_ok", "en", session=play.session_line(session()), players=2)
+    ]
+    assert [chat for chat, _ in bot.sent] == [1]
+
+
+async def test_noshow_twice_says_nothing_to_withdraw(state):
+    db = Db()
+    db.mine, db.withdrawn = [session()], False
+    msg = await noshow_cmd("", db, state)
+    cb = Callback(press(msg))
+    await r.confirmation(cb, db, state)
+    assert cb.message.sent == [t("noshow_none", "en")]
+
+
+async def test_noshow_inside_24_hours_warns_the_organizer_cannot_cancel_a_court(state):
+    db = Db()
+    db.mine = [session(day=date(2026, 12, 6), start=time(12))]  # 18 h from NOW
+    msg = await noshow_cmd("", db, state)
+    cb = Callback(press(msg))
+    await r.confirmation(cb, db, state)
+    assert cb.message.sent[0].endswith(t("noshow_late", "en"))
+
+
+async def test_noshow_filters_and_picks_between_several(state):
+    db = Db()
+    db.mine = [session(id=10), session(id=11, day=date(2026, 12, 19))]
+    several = await noshow_cmd("", db, state)
+    assert [row[0].callback_data for row in several.keyboard.inline_keyboard] == [
+        "noshow:10",
+        "noshow:11",
+    ]
+    one = await noshow_cmd("19.12", db, state)
+    assert press(one).startswith("confirm:")
+    db.found = db.mine  # session_of looks here
+    pick = Callback("noshow:10")
+    await play.pick(pick, db, state)
+    assert press(pick.message).startswith("confirm:")

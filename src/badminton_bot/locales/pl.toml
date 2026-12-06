@@ -100,3 +100,14 @@ play_gone = "⌛ Ta gra nie jest już dostępna."
 play_notify = """👥 {name} dołącza do Twojej gry
 {session}
 Zapisanych: {players}"""
+noshow_none = "🤷 Nie masz pasującego zapisu do wycofania."
+noshow_pick = "Z której gry chcesz się wypisać?"
+confirm_noshow = """<b>Wypisać się z tej gry?</b>
+{session}"""
+noshow_ok = """👌 <b>Wypisano</b>
+{session}
+Zapisanych: {players}"""
+noshow_late = "<i>⚠️ Gra zaczyna się za mniej niż 24 godziny: organizator nie odwoła już kortu.</i>"
+noshow_notify = """👋 {name} wypisuje się z Twojej gry
+{session}
+Zapisanych: {players}"""

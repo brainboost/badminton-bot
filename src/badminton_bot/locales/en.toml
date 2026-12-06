@@ -100,3 +100,14 @@ play_gone = "⌛ That game is no longer available."
 play_notify = """👥 {name} joined your game
 {session}
 Signed up: {players}"""
+noshow_none = "🤷 You have no matching sign-up to withdraw."
+noshow_pick = "Which game do you want to withdraw from?"
+confirm_noshow = """<b>Withdraw from this game?</b>
+{session}"""
+noshow_ok = """👌 <b>You're out</b>
+{session}
+Signed up: {players}"""
+noshow_late = "<i>⚠️ It starts in less than 24 hours: the organizer can no longer cancel a court.</i>"
+noshow_notify = """👋 {name} withdrew from your game
+{session}
+Signed up: {players}"""

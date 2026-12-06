@@ -8,7 +8,7 @@ import html
 import logging
 import re
 from dataclasses import dataclass
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 
 from aiogram import F, Router
 from aiogram.exceptions import TelegramAPIError
@@ -23,6 +23,7 @@ log = logging.getLogger(__name__)
 router = Router()
 router.message.filter(F.chat.type == "private")
 
+LATE = timedelta(hours=24)  # the organizer cannot cancel a court inside this
 MAX_CHOICES = 8  # buttons when several games match
 NEAREST_GAMES = 3  # dates listed when nothing matches
 _HM = re.compile(r"(\d{1,2}):(\d{2})")
@@ -151,7 +152,7 @@ async def play_cmd(
     await present(message, store, message.from_user, found, "play", lang)
 
 
-@router.callback_query(F.data.regexp(r"^play:\d+$"))
+@router.callback_query(F.data.regexp(r"^(play|noshow):\d+$"))
 async def pick(callback: CallbackQuery, db, store: State) -> None:
     await callback.answer()
     command, reservation_id = callback.data.split(":")
@@ -192,4 +193,50 @@ async def _do_play(message: Message, db, user_id: int, payload: dict, lang: str)
         await tell_organizer(message, s, text)
 
 
+def _matches(s: dict, f: PlayFilter) -> bool:
+    return (
+        (f.day is None or s["date"] == f.day)
+        and (f.start is None or s["time_start"] == f.start)
+        and (f.court is None or any(c.endswith(" " + f.court) for c in s["courts"]))
+        and (f.organizer is None or (s["organizer_username"] or "").lower() == f.organizer.lower())
+    )
+
+
+@router.message(Command("noshow"))
+async def noshow_cmd(
+    message: Message, command: CommandObject, db, store: State, club_id: str, sport: str
+) -> None:
+    """Withdraw from a game. No arguments: your upcoming games to pick from."""
+    lang = lang_of(message.from_user)
+    f = parse_args(command.args or "", now(), club_id, sport)
+    registered = await db.registrations_of(message.from_user.id, now().date())
+    found = [s for s in registered if not started(s) and (f is None or _matches(s, f))]
+    await present(message, store, message.from_user, found, "noshow", lang)
+
+
+async def _do_noshow(message: Message, db, user_id: int, payload: dict, lang: str) -> None:
+    s = await db.session_of(payload["reservation_id"])
+    if not s or started(s):
+        await message.answer(t("play_gone", lang))
+        return
+    if not await db.withdraw_player(s["id"], user_id):
+        await message.answer(t("noshow_none", lang))
+        return
+    players = max(s["players"] - 1, 0)
+    text = t("noshow_ok", lang, session=session_line(s), players=players)
+    if datetime.combine(s["date"], s["time_start"], dates.WARSAW) - now() < LATE:
+        text += "\n" + t("noshow_late", lang)
+    await message.answer(text)
+    if s["organizer_id"] != user_id:
+        notice = t(
+            "noshow_notify",
+            s.get("organizer_lang") or "en",
+            name=html.escape(payload["name"]),
+            session=session_line(s),
+            players=players,
+        )
+        await tell_organizer(message, s, notice)
+
+
 reservations.ACTIONS["play"] = _do_play
+reservations.ACTIONS["noshow"] = _do_noshow
