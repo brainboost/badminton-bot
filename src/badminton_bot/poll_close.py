@@ -54,7 +54,9 @@ def tally(votes: list[dict], registered: int) -> int:
 
 def verdict(courts: int, players: int) -> str:
     """cancel | fits | ok | borderline | book, by the weekly poll's thresholds."""
-    return polls.verdict(replace(polls.TEMPLATES["sat-badminton"], courts_booked=courts), players)
+    weekly = polls.TEMPLATES["sat-badminton"]
+    too_few = (courts - 1) * weekly.players_per_court + 1  # one court less would do
+    return polls.verdict(replace(weekly, courts_booked=courts, min_players=too_few), players)
 
 
 def _game(s: dict) -> str:
@@ -62,11 +64,6 @@ def _game(s: dict) -> str:
         f"<b>{s['date']:%a %d.%m}</b> {s['time_start']:%H:%M}–{s['time_end']:%H:%M} · "
         f"{html.escape(clubs.club_name(s['club_id']))} · {html.escape(', '.join(s['courts']))}"
     )
-
-
-def _already_closed(e: Exception) -> bool:
-    s = str(e).lower()
-    return "already been closed" in s or "already closed" in s
 
 
 async def _register_voters(db, session: dict, votes: list[dict]) -> list[str]:
@@ -83,10 +80,12 @@ async def _register_voters(db, session: dict, votes: list[dict]) -> list[str]:
 
 
 async def _close(db, token: str, poll: dict, at: datetime) -> None:
+    voters = 0  # Telegram's own count; 0 also means unknown
     try:
-        telegram.call(
+        stopped = telegram.call(
             token, "stopPoll", {"chat_id": poll["chat_id"], "message_id": poll["message_id"]}
         )
+        voters = stopped.get("total_voter_count", 0)
     except telegram.TelegramError as e:  # gone or already stopped: the stored votes are enough
         log.warning("stopPoll failed", extra={"poll": poll["id"], "error": str(e)})
     session = await db.session_of(poll["reservation_id"])
@@ -110,8 +109,10 @@ async def _close(db, token: str, poll: dict, at: datetime) -> None:
         verdict=t(f"verdict_{verdict(courts, players)}", lang, extra=players - capacity),
         deadline=f"{deadline.astimezone(dates.WARSAW):%a %d.%m %H:%M}",
     )
-    if skipped:
-        text += t("poll_closed_skipped", lang, names=html.escape(", ".join(skipped)))
+    if lost := voters > len(votes):  # poll_answer updates did not arrive
+        text = t("poll_votes_missing", lang, game=_game(session), voters=voters, stored=len(votes))
+    if skipped:  # 10: TOML drops a leading newline, so add it here
+        text += "\n" + t("poll_closed_skipped", lang, names=html.escape(", ".join(skipped)))
     try:
         telegram.call(
             token,
@@ -123,6 +124,8 @@ async def _close(db, token: str, poll: dict, at: datetime) -> None:
             raise  # stays open: the next tick tries again (registrations are idempotent)
         log.error("giving up telling the organizer", extra={"poll": poll["id"]})
     await db.close_booking_poll(poll["id"], players)
+    if lost:  # closed already, so the organizer is told once; raise for the alarm
+        raise RuntimeError(f"{voters} voters, {len(votes)} votes stored: check set_webhook.py")
 
 
 async def close_due(db, token: str, at: datetime) -> int:

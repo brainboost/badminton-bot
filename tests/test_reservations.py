@@ -539,7 +539,7 @@ async def test_a_booking_without_a_group_offers_no_poll(api, logged_in):
 
 
 def _session(players):
-    return {"id": 10, "players": players}
+    return {"id": 10, "players": players, "courts": ["Badminton 1"]}
 
 
 async def test_list_shows_how_many_signed_up(api, logged_in):
@@ -617,3 +617,12 @@ async def test_a_poll_whose_game_still_has_a_court_stays_open(api, logged_in):
     cb.message.bot = StoppableBot()
     await r.confirmation(cb, db, logged_in)
     assert cb.message.bot.stopped == [] and db.closed_polls == []
+
+
+async def test_delete_of_one_of_two_courts_says_sign_ups_stay(api, logged_in):
+    msg, db = Msg(), Db()
+    db.sessions["b1"] = {**_session(1), "courts": ["Badminton 1", "Badminton 2"]}
+    db.players = [{"id": 2, "full_name": "Bob", "user_name": "bob"}]
+    await r.delete(msg, NS(args="b1"), db, logged_in)
+    assert t("delete_players_stay", "en", count=1, names="Bob") in msg.sent[0]
+    assert "removes" not in msg.sent[0]

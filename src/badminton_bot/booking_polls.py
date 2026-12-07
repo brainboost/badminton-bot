@@ -66,11 +66,12 @@ def _question(s: dict, lang: str) -> str:
     return t(
         "poll_question",
         lang,
-        club=clubs.club_name(s["club_id"]),
+        club=html.escape(clubs.club_name(s["club_id"])),
         when=f"{s['date']:%a %d.%m} {s['time_start']:%H:%M}–{s['time_end']:%H:%M}",
-        courts=", ".join(s["courts"]),
-        organizer=s["organizer_name"] or "?",
-    )[:300]  # Telegram's limit
+        courts=html.escape(", ".join(s["courts"])),
+        # cut before escaping, so no entity is split; keeps us under Telegram's 300
+        organizer=html.escape((s["organizer_name"] or "?")[:60]),
+    )
 
 
 async def _do_poll(message: Message, db, user_id: int, payload: dict, lang: str, **_) -> None:
@@ -96,17 +97,27 @@ async def _do_poll(message: Message, db, user_id: int, payload: dict, lang: str,
         log.warning("sending the booking poll failed", exc_info=True)
         await message.answer(t("poll_failed", lang))
         return
-    if not await db.add_booking_poll(
-        telegram_poll_id=sent.poll.id,
-        reservation_id=s["id"],
-        organizer_id=user_id,
-        chat_id=payload["chat_id"],
-        message_id=sent.message_id,
-        club_id=payload["club_id"],
-        sport=payload["sport"],
-        close_at=closes,
-    ):
-        log.error("booking poll %s was posted twice", s["id"])
+    try:
+        stored = await db.add_booking_poll(
+            telegram_poll_id=sent.poll.id,
+            reservation_id=s["id"],
+            organizer_id=user_id,
+            chat_id=payload["chat_id"],
+            message_id=sent.message_id,
+            club_id=payload["club_id"],
+            sport=payload["sport"],
+            close_at=closes,
+        )
+    except Exception:
+        log.exception("storing the booking poll failed")
+        stored = False
+    if not stored:  # without a row it would never close: take it down
+        try:
+            await message.bot.delete_message(chat_id=payload["chat_id"], message_id=sent.message_id)
+        except TelegramAPIError:
+            log.warning("deleting the unsaved poll failed", exc_info=True)
+        await message.answer(t("poll_failed", lang))
+        return
     await message.answer(t("poll_posted", lang, closes=html.escape(f"{closes:%a %d.%m %H:%M}")))
 
 

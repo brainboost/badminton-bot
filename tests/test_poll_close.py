@@ -6,6 +6,7 @@ import pytest
 from badminton_bot import poll_close as pc
 from badminton_bot import telegram
 from badminton_bot.dates import WARSAW
+from badminton_bot.i18n import t
 
 NOW = datetime(2026, 12, 11, 18, 40, tzinfo=WARSAW)  # just past the poll's close time
 CLOSE_AT = datetime(2026, 12, 11, 18, 30, tzinfo=WARSAW)
@@ -72,7 +73,8 @@ def vote(voter_id, options, name=None):
 
 
 class Telegram:
-    def __init__(self, monkeypatch, stop_error=None, dm_error=None):
+    def __init__(self, monkeypatch, stop_error=None, dm_error=None, voters=0):
+        self.voters = voters
         self.calls, self.stop_error, self.dm_error = [], stop_error, dm_error
         monkeypatch.setattr(pc.telegram, "call", self)
 
@@ -82,7 +84,7 @@ class Telegram:
             raise self.stop_error
         if method == "sendMessage" and self.dm_error:
             raise self.dm_error
-        return {}
+        return {"total_voter_count": self.voters}
 
     def dms(self):
         return [body for method, body in self.calls if method == "sendMessage"]
@@ -108,7 +110,18 @@ def test_tally_counts_registered_players_plus_plus_one_guests():
 
 @pytest.mark.parametrize(
     ("players", "courts", "expected"),
-    [(4, 2, "cancel"), (8, 2, "fits"), (10, 2, "ok"), (11, 2, "borderline"), (12, 2, "book")],
+    [
+        (4, 2, "cancel"),
+        (8, 2, "fits"),
+        (10, 2, "ok"),
+        (11, 2, "borderline"),
+        (12, 2, "book"),
+        (0, 1, "cancel"),
+        (1, 1, "fits"),
+        (4, 1, "fits"),
+        (8, 3, "cancel"),
+        (9, 3, "fits"),
+    ],
 )
 def test_verdict_follows_the_weekly_poll_thresholds(players, courts, expected):
     assert pc.verdict(courts, players) == expected
@@ -189,3 +202,20 @@ async def test_a_dm_that_keeps_failing_is_given_up_after_a_day(monkeypatch):
     db = Db([poll()], {1: [vote(2, [0])]})
     assert await pc.close_due(db, "token", NOW + timedelta(hours=25)) == 1  # no raise
     assert db.closed == {1: 1}
+
+
+async def test_votes_that_never_arrived_are_reported_not_counted_as_zero(monkeypatch):
+    tg = Telegram(monkeypatch, voters=7)
+    db = Db([poll()])
+    with pytest.raises(RuntimeError):  # so the alarm fires
+        await pc.close_due(db, "token", NOW)
+    (dm,) = tg.dms()
+    assert "7" in dm["text"] and t("verdict_cancel", "en") not in dm["text"]
+    assert 1 in db.closed  # told once, not every tick
+
+
+async def test_the_skipped_voters_line_starts_on_its_own_line(monkeypatch):
+    tg = Telegram(monkeypatch)
+    db = Db([poll()], {1: [vote(99, [0], "Zed")]}, unknown_voters={99})
+    await pc.close_due(db, "token", NOW)
+    assert "\nCould not sign up: Zed." in tg.dms()[0]["text"]

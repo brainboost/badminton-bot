@@ -43,7 +43,10 @@ def session(id=10):
 
 class Bot:
     def __init__(self, fail=False):
-        self.polls, self.fail = [], fail
+        self.polls, self.fail, self.deleted = [], fail, []
+
+    async def delete_message(self, chat_id, message_id):
+        self.deleted.append((chat_id, message_id))
 
     async def send_poll(self, **kw):
         if self.fail:
@@ -217,3 +220,74 @@ async def test_a_vote_without_a_user_is_ignored():
     db = VoteDb({"id": 3, "closed_at": None})
     await bp.on_vote(answer([0], user=None), db)
     assert db.votes == []
+
+
+@pytest.mark.parametrize("outcome", [OSError("db down"), False])
+async def test_a_poll_that_cannot_be_stored_is_taken_down(state, outcome):
+    class Unsaved(Db):
+        async def add_booking_poll(self, **row):
+            if outcome is False:
+                return False
+            raise outcome
+
+    msg = await offer([booking()], state)
+    bot = Bot()
+    cb = Callback(msg.keyboard.inline_keyboard[0][0].callback_data, bot=bot)
+    await r.confirmation(cb, Unsaved(), state)
+    assert bot.deleted == [(GROUP, 77)] and cb.message.sent == [t("poll_failed", "en")]
+
+
+def test_the_poll_question_escapes_names_for_html():
+    s = {**session(), "organizer_name": "Anna <3 & co " + "x" * 80}
+    question = bp._question(s, "en")
+    assert "Anna &lt;3 &amp; co" in question and "x" * 61 not in question
+
+
+async def test_a_poll_answer_reaches_the_store_through_the_dispatcher(monkeypatch):
+    from aiogram import Bot as TelegramBot
+
+    from badminton_bot import bot
+
+    votes = []
+
+    class FakeDb(VoteDb):
+        def __init__(self):
+            super().__init__({"id": 3, "closed_at": None})
+            self.votes = votes
+
+        @classmethod
+        async def connect(cls, url):
+            return cls()
+
+        async def upsert_user(self, **row):
+            return {**row, "memory_consent": False}
+
+        async def close(self):
+            pass
+
+    monkeypatch.setattr(bot, "Db", FakeDb)
+    update = {
+        "update_id": 1,
+        "poll_answer": {
+            "poll_id": "tg-poll-1",
+            "user": {"id": 7, "is_bot": False, "first_name": "Bob"},
+            "option_ids": [0],
+            "option_persistent_ids": ["0"],
+        },
+    }
+    await bot.dp.feed_raw_update(
+        TelegramBot("42:x"), update, database_url="", llm_model=None, store=None
+    )
+    assert votes == [(3, 7, "Bob", [0])]
+
+
+async def test_a_confirmed_action_that_crashes_still_answers(state):
+    class Down(Db):
+        async def session_of_booking(self, booking_id):
+            raise OSError("db down")
+
+    msg = await offer([booking()], state)
+    cb = Callback(msg.keyboard.inline_keyboard[0][0].callback_data)
+    with pytest.raises(OSError):
+        await r.confirmation(cb, Down(), state)
+    assert cb.message.sent == [t("generic_error", "en")]

@@ -89,6 +89,8 @@ the organizer the head-count and a keep-or-cancel hint. A game less than 24 h aw
 
 - **Migration `005`** adds `booking_polls` and `poll_votes`: re-run `scripts/db_init.py`
   before deploying.
+- **Votes missing:** if Telegram counts more voters than are stored, the organizer gets a warning
+  instead of a head-count and the job fails once (alarm): check the webhook step below.
 - **Webhook:** re-run `scripts/set_webhook.py` once, so Telegram sends `poll_answer` updates
   (see [Point the bot at the webhook](#point-the-bot-at-the-webhook)). Without it votes are
   never stored and nobody is signed up at close.

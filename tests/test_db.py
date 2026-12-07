@@ -477,3 +477,15 @@ async def test_delete_player_data(db):
     assert await db.booking_poll_by_telegram_id("tg1") is not None
     await db.delete_player_data(1)  # the organizer: their polls go too
     assert await db.booking_poll_by_telegram_id("tg1") is None
+
+
+async def test_the_anchor_does_not_move_when_its_court_is_cancelled(db):
+    await _user(db, 1, "anna")
+    await _book(db, 1, "r1", "Badminton 1")
+    await _book(db, 1, "r2", "Badminton 2")
+    anchor = await _anchor(db, "r1")
+    assert await db.add_booking_poll(**_poll_row(anchor)) is True
+    await db.cancel_reservation("r1")
+    game = await db.session_of_booking("r2")
+    assert (game["id"], game["courts"]) == (anchor, ["Badminton 2"])
+    assert await db.booking_poll_for_reservation(game["id"]) is not None

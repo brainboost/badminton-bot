@@ -141,3 +141,7 @@ verdict_borderline = "Nadwyżka {extra}: granica, rozważ dobranie kortu."
 verdict_book = "Nadwyżka {extra}: zarezerwuj jeszcze jeden kort."
 list_players = "👥 Zapisanych: {players}"
 delete_players_warning = "⚠️ Na tę grę zapisanych: {count}: {names}. Odwołanie usuwa ich zapisy; nie dostaną powiadomienia."
+poll_votes_missing = """⚠️ <b>Ankieta zamknięta, brakuje głosów</b>
+{game}
+Telegram policzył głosujących: {voters}, a zapisałem: {stored}. Sprawdź ankietę w grupie, zanim cokolwiek odwołasz."""
+delete_players_stay = "⚠️ Na tę grę zapisanych: {count}: {names}. Zapisy zostają, dopóki jest zarezerwowany inny kort."

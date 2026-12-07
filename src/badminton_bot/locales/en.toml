@@ -141,3 +141,7 @@ verdict_borderline = "{extra} extra: borderline, consider booking one more court
 verdict_book = "{extra} extra: book one more court."
 list_players = "👥 {players} signed up"
 delete_players_warning = "⚠️ {count} signed up for this game: {names}. Cancelling removes their sign-ups; they are not told."
+poll_votes_missing = """⚠️ <b>Poll closed, votes missing</b>
+{game}
+Telegram counted {voters} voters but I stored {stored}. Check the poll in the group before cancelling anything."""
+delete_players_stay = "⚠️ {count} signed up for this game: {names}. Their sign-ups stay while another court is booked."

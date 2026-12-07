@@ -20,6 +20,7 @@ from twojtenis_mcp.models import ApiErrorException
 
 from . import dates, twojtenis
 from .i18n import lang_of, t
+from .poll_close import cancel_deadline, start_of
 from .state import State
 
 log = logging.getLogger(__name__)
@@ -331,13 +332,12 @@ async def delete(message: Message, command: CommandObject, db, store: State) -> 
         if (game := await db.session_of_booking(wanted)) and game["players"]:
             players = await db.session_players(game["id"])
             names = ", ".join(html.escape(p["full_name"] or "?") for p in players)
-            text += "\n" + t("delete_players_warning", lang, count=game["players"], names=names)
+            key = "delete_players_stay" if len(game["courts"]) > 1 else "delete_players_warning"
+            text += "\n" + t(key, lang, count=game["players"], names=names)
     except Exception:
         log.exception("listing players failed")
-    if deadline := found.get("cancel_until"):
-        when = datetime.fromisoformat(deadline)
-        # today the API sends naive Warsaw time
-        when = when.astimezone(dates.WARSAW) if when.tzinfo else when.replace(tzinfo=dates.WARSAW)
+    if found.get("cancel_until"):
+        when = cancel_deadline(found, start_of(found))
         if when <= now():
             await message.answer(
                 t("delete_too_late", lang, items=_line(found), time=f"{when:%d.%m %H:%M}")
@@ -449,15 +449,14 @@ async def confirmation(callback: CallbackQuery, db, store: State) -> None:
     except ApiErrorException as e:
         await _failed(message, store, user_id, lang, e)
     except Exception:
-        if (
-            pending["command"] in NEEDS_TOKEN
-        ):  # the request may have gone through: never "try again"
-            await message.answer(t("twojtenis_unavailable", lang))
+        # a TwojTenis request may have gone through: never "try again" for those
+        key = "twojtenis_unavailable" if pending["command"] in NEEDS_TOKEN else "generic_error"
+        await message.answer(t(key, lang))
         raise  # on_error logs it; it sends nothing for a button press
 
 
 # What a confirmed button runs, by the pending item's command. Other modules add their own
-# (play.py registers "play" and "noshow"). Every action gets ; those in NEEDS_TOKEN also
-# , the user's TwojTenis token.
+# (play.py registers "play" and "noshow"). Every action gets `store`; those in NEEDS_TOKEN also
+# get `token`, the user's TwojTenis token.
 ACTIONS: dict[str, Callable[..., Awaitable[None]]] = {"book": _do_book, "delete": _do_delete}
 NEEDS_TOKEN = frozenset({"book", "delete"})

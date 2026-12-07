@@ -66,9 +66,13 @@ LIMIT 1
 """
 
 # A session: the organizer's active rows with the same club, sport, date and start time.
-# `id` is the anchor (lowest id); `players` counts confirmed registrations on any row.
+# `id` is the anchor: lowest id of all the rows, cancelled too, so it never moves.
+# `players` counts confirmed registrations on any row.
 _SESSION_COLUMNS = """
-SELECT min(r.id) AS id, r.user_id AS organizer_id, u.full_name AS organizer_name,
+SELECT (SELECT min(a.id) FROM reservations a
+         WHERE (a.user_id, a.club_id, a.sport, a.date, a.time_start)
+             = (r.user_id, r.club_id, r.sport, r.date, r.time_start)) AS id,
+       r.user_id AS organizer_id, u.full_name AS organizer_name,
        u.user_name AS organizer_username, u.lang AS organizer_lang, r.club_id, r.sport, r.date,
        r.time_start, max(r.time_end) AS time_end, array_agg(r.court ORDER BY r.court) AS courts,
        (SELECT count(*) FROM match_registrations mr
