@@ -54,7 +54,7 @@ def grid(text):
     ],
 )
 def test_parse_args(arg, expected):
-    assert show.parse_args(arg, DAY) == expected
+    assert show.parse_args(arg, DAY, "badminton") == expected
 
 
 def test_render_grid(rows):
@@ -87,18 +87,18 @@ def test_render_bot_bookings_escaped(rows):
 
 async def test_reply_reads_cache_for_sport(rows):
     db = FakeDb(rows)
-    text = await show.reply(db, "padel", "pl", DAY)
+    text = await show.reply(db, "padel", "pl", DAY, "club", "badminton")
     assert db.calls == [(DAY, "padel")]
     assert text.startswith(t("show_title", "pl", date="08.10.2026 · Padel"))
 
 
 async def test_reply_outside_cache():
-    assert await show.reply(FakeDb({}), "24.12", "en", DAY) == t(
+    assert await show.reply(FakeDb({}), "24.12", "en", DAY, "club", "badminton") == t(
         "show_empty", "en", date="24.12.2026"
     )
 
 
 async def test_reply_bad_date_is_escaped():
-    assert await show.reply(FakeDb({}), "<b>", "en", DAY) == t(
+    assert await show.reply(FakeDb({}), "<b>", "en", DAY, "club", "badminton") == t(
         "show_bad_date", "en", arg="&lt;b&gt;"
     )

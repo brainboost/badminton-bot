@@ -11,8 +11,19 @@ from datetime import UTC, datetime
 
 import boto3
 
-from . import cloudflare, config, dates, history, liquid, polls, schedule, telegram, twojtenis
+from . import (
+    cloudflare,
+    config,
+    dates,
+    history,
+    liquid,
+    polls,
+    schedule,
+    telegram,
+    twojtenis,
+)
 from .db import Db
+from .poll_close import close_due
 from .rag import evals
 from .state import State
 
@@ -104,6 +115,9 @@ async def _work(update: dict) -> None:
             rag_eval=cfg.rag_eval,
             rag_debug=cfg.rag_debug,
             admin_ids=cfg.admin_ids,
+            poll_chat_id=cfg.poll_chat_id,
+            club_id=cfg.default_club_id,
+            sport=cfg.default_sport,
             # not `state`: aiogram uses that name for its FSM context
             store=State(boto3.resource("dynamodb").Table(cfg.table_name)),
         )
@@ -124,6 +138,11 @@ def poll_post(event, context):
 def poll_close(event, context):
     """EventBridge: stop the poll and tell the admins how many players it adds up to."""
     asyncio.run(_poll_close(event["poll"]))
+
+
+def booking_polls_close(event, context):
+    """EventBridge, every poll_close.TICK_MINUTES: close the per-booking polls that are due."""
+    asyncio.run(_booking_polls_close())
 
 
 def _dm_admins(token: str, admins: frozenset[int], text: str) -> int:
@@ -247,12 +266,25 @@ async def _poll_close(poll_id: str) -> None:
 
 
 async def _refresh() -> None:
-    db = await Db.connect(config.load().database_url)
+    cfg = config.load()
+    db = await Db.connect(cfg.database_url)
     try:
-        rows = await schedule.refresh(db, twojtenis.schedule_fetcher(), dates.today())
+        rows = await schedule.refresh(
+            db, twojtenis.schedule_fetcher(cfg.default_club_id), dates.today()
+        )
         log.info("schedule refreshed", extra={"rows": rows})
         now = datetime.now(UTC)
         await db.delete_old_activity(now - history.RETENTION)
         await db.delete_old_rag_evals(now - evals.RETENTION)
+    finally:
+        await db.close()
+
+
+async def _booking_polls_close() -> None:
+    cfg = config.load()
+    db = await Db.connect(cfg.database_url)
+    try:
+        closed = await close_due(db, cfg.bot_token, datetime.now(UTC))
+        log.info("booking polls closed", extra={"closed": closed})
     finally:
         await db.close()

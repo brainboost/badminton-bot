@@ -317,6 +317,7 @@ async def test_reservation_add_is_idempotent_and_cancel(db):
         reservation_id="r1",
         user_id=1,
         club_id="c",
+        sport="badminton",
         location_id="loc1",
         court="Badminton 1",
         date="2026-12-08",
@@ -336,3 +337,155 @@ async def test_reservation_add_is_idempotent_and_cancel(db):
     await db.delete_reservations(1)
     cur = await db.conn.execute("SELECT 1 FROM reservations")
     assert await cur.fetchall() == []
+
+
+# --- booking polls and the roster (docs/superpowers/specs/2026-12-06-play-noshow-polls-design.md)
+
+GAME = date(2026, 12, 12)
+
+
+async def _user(db, id, name):
+    await db.upsert_user(id=id, chat_id=id, user_name=name, full_name=name.title(), lang="en")
+
+
+async def _book(db, organizer, rid, court, start="19:00", end="21:00", day=GAME, club=CLUB):
+    await db.add_reservation(
+        reservation_id=rid,
+        user_id=organizer,
+        club_id=club,
+        sport="badminton",
+        location_id="loc",
+        court=court,
+        date=day,
+        time_start=start,
+        time_end=end,
+    )
+
+
+async def _anchor(db, rid):
+    cur = await db.conn.execute("SELECT id FROM reservations WHERE reservation_id = %s", (rid,))
+    return (await cur.fetchone())["id"]
+
+
+async def test_two_courts_of_one_booking_are_one_session(db):
+    await _user(db, 1, "anna")
+    await _book(db, 1, "r1", "Badminton 1")
+    await _book(db, 1, "r2", "Badminton 2")
+    found = await db.sessions(club_id=CLUB, sport="badminton", from_day=GAME)
+    assert len(found) == 1
+    s = found[0]
+    assert (s["id"], s["courts"], s["players"], s["organizer_name"]) == (
+        await _anchor(db, "r1"),
+        ["Badminton 1", "Badminton 2"],
+        0,
+        "Anna",
+    )
+    assert await db.session_of(await _anchor(db, "r2")) == s  # any row of it finds the session
+    assert await db.session_of_booking("r2") == s  # also by the TwojTenis booking id
+    assert await db.session_of_booking("nope") is None
+
+
+async def test_sessions_filters(db):
+    await _user(db, 1, "anna")
+    await _user(db, 2, "bob")
+    await _book(db, 1, "r1", "Badminton 1")
+    await _book(db, 2, "r2", "Badminton 2", start="18:00", end="19:00")
+    kw = {"club_id": CLUB, "sport": "badminton", "from_day": GAME}
+    assert len(await db.sessions(**kw)) == 2
+    assert [s["organizer_name"] for s in await db.sessions(**kw, start=time(18, 0))] == ["Bob"]
+    assert [s["organizer_name"] for s in await db.sessions(**kw, organizer="ANNA")] == ["Anna"]
+    assert [s["organizer_name"] for s in await db.sessions(**kw, court="2")] == ["Bob"]
+    assert await db.sessions(**kw, day=GAME + timedelta(days=1)) == []
+    assert await db.sessions(club_id="other", sport="badminton", from_day=GAME) == []
+    assert await db.sessions(**{**kw, "from_day": GAME + timedelta(days=1)}) == []
+
+
+async def test_register_withdraw_and_count(db):
+    await _user(db, 1, "anna")
+    await _user(db, 2, "bob")
+    await _book(db, 1, "r1", "Badminton 1")
+    await _book(db, 1, "r2", "Badminton 2")
+    anchor = await _anchor(db, "r1")
+    assert await db.register_player(anchor, 2) is True
+    assert await db.register_player(anchor, 2) is False
+    assert await db.register_player(await _anchor(db, "r2"), 2) is False  # same session
+    assert [p["user_name"] for p in await db.session_players(anchor)] == ["bob"]
+    assert (await db.session_of(anchor))["players"] == 1
+    assert [r["reservation_id"] for r in await db.registrations_of(2, GAME)] == [anchor]
+    assert await db.withdraw_player(anchor, 2) is True
+    assert await db.withdraw_player(anchor, 2) is False
+    assert await db.session_players(anchor) == []
+    assert await db.register_player(anchor, 2) is True  # re-confirmed
+
+
+async def test_cancelled_reservations_are_not_sessions(db):
+    await _user(db, 1, "anna")
+    await _book(db, 1, "r1", "Badminton 1")
+    await db.cancel_reservation("r1")
+    assert await db.sessions(club_id=CLUB, sport="badminton", from_day=GAME) == []
+
+
+def _poll_row(anchor, telegram_poll_id="tg1"):
+    return dict(
+        telegram_poll_id=telegram_poll_id,
+        reservation_id=anchor,
+        organizer_id=1,
+        chat_id=-100,
+        message_id=7,
+        club_id=CLUB,
+        sport="badminton",
+        close_at=datetime(2026, 12, 11, 18, 30, tzinfo=UTC),
+    )
+
+
+async def test_booking_poll_lifecycle(db):
+    await _user(db, 1, "anna")
+    await _user(db, 2, "bob")
+    await _book(db, 1, "r1", "Badminton 1")
+    anchor = await _anchor(db, "r1")
+    assert await db.add_booking_poll(**_poll_row(anchor)) is True
+    assert await db.add_booking_poll(**_poll_row(anchor, "tg2")) is False  # one poll per booking
+    row = await db.booking_poll_by_telegram_id("tg1")
+    close_at = row["close_at"]
+    assert (row["reservation_id"], row["closed_at"]) == (anchor, None)
+    assert (await db.booking_poll_for_reservation(anchor))["id"] == row["id"]
+    assert await db.booking_poll_by_telegram_id("nope") is None
+    assert await db.due_booking_polls(close_at - timedelta(minutes=1)) == []
+    assert [p["id"] for p in await db.due_booking_polls(close_at)] == [row["id"]]
+    await db.upsert_poll_vote(row["id"], 2, "Bob", [0])
+    await db.upsert_poll_vote(row["id"], 2, "Bob", [1])  # revote overwrites
+    assert [(v["voter_id"], v["option_ids"]) for v in await db.poll_votes(row["id"])] == [(2, [1])]
+    await db.upsert_poll_vote(row["id"], 2, "Bob", [])  # retracted
+    assert await db.poll_votes(row["id"]) == []
+    assert await db.close_booking_poll(row["id"], 5) is True
+    assert await db.close_booking_poll(row["id"], 5) is False
+    assert await db.due_booking_polls(close_at) == []
+
+
+async def test_delete_player_data(db):
+    await _user(db, 1, "anna")
+    await _user(db, 2, "bob")
+    await _book(db, 1, "r1", "Badminton 1")
+    anchor = await _anchor(db, "r1")
+    await db.add_booking_poll(**_poll_row(anchor))
+    poll = await db.booking_poll_by_telegram_id("tg1")
+    await db.register_player(anchor, 2)
+    await db.upsert_poll_vote(poll["id"], 2, "Bob", [0])
+    await db.delete_player_data(2)  # a player: votes and registrations go
+    assert await db.poll_votes(poll["id"]) == []
+    assert await db.session_players(anchor) == []
+    assert await db.booking_poll_by_telegram_id("tg1") is not None
+    await db.delete_player_data(1)  # the organizer: their polls go too
+    assert await db.booking_poll_by_telegram_id("tg1") is None
+
+
+async def test_the_anchor_does_not_move_when_its_court_is_cancelled(db):
+    await _user(db, 1, "anna")
+    await _book(db, 1, "r1", "Badminton 1")
+    await _book(db, 1, "r2", "Badminton 2")
+    anchor = await _anchor(db, "r1")
+    assert await db.add_booking_poll(**_poll_row(anchor)) is True
+    await db.cancel_reservation("r1")
+    game = await db.session_of_booking("r2")
+    assert (game["id"], game["courts"]) == (anchor, ["Badminton 2"])
+    assert await db.booking_poll_for_reservation(game["id"]) is not None

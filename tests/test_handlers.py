@@ -80,7 +80,7 @@ def test_refresh_writes_eight_days(fake_db, monkeypatch, schedule_response):
     async def fetch(day):
         return schedule_response
 
-    monkeypatch.setattr(handlers.twojtenis, "schedule_fetcher", lambda: fetch)
+    monkeypatch.setattr(handlers.twojtenis, "schedule_fetcher", lambda club_id: fetch)
     monkeypatch.setattr(handlers.schedule.asyncio, "sleep", lambda _: _noop())
     handlers.refresh({}, None)
     assert len(fake_db.upserts) == 8
@@ -93,7 +93,7 @@ def test_refresh_deletes_old_rag_evals(fake_db, monkeypatch, schedule_response):
     async def fetch(day):
         return schedule_response
 
-    monkeypatch.setattr(handlers.twojtenis, "schedule_fetcher", lambda: fetch)
+    monkeypatch.setattr(handlers.twojtenis, "schedule_fetcher", lambda club_id: fetch)
     monkeypatch.setattr(handlers.schedule.asyncio, "sleep", lambda _: _noop())
     handlers.refresh({}, None)
     age = datetime.now(UTC) - fake_db.rag_evals_before
@@ -104,7 +104,7 @@ def test_refresh_failure_closes_db_and_raises(fake_db, monkeypatch):
     async def fetch(day):
         raise RuntimeError("TwojTenis down")
 
-    monkeypatch.setattr(handlers.twojtenis, "schedule_fetcher", lambda: fetch)
+    monkeypatch.setattr(handlers.twojtenis, "schedule_fetcher", lambda club_id: fetch)
     with pytest.raises(RuntimeError):
         handlers.refresh({}, None)
     assert fake_db.closed
@@ -458,3 +458,15 @@ def test_poll_post_without_chat_id_raises(poll_env, monkeypatch):
     with pytest.raises(ValueError, match="poll_chat_id"):
         handlers.poll_post({"poll": "sat-badminton"}, None)
     assert tg.calls == []
+
+
+def test_booking_polls_close_hands_the_bot_token_and_now_to_the_job(poll_env, monkeypatch):
+    seen = []
+
+    async def fake_close_due(db, token, at):
+        seen.append((db, token, at.tzinfo is not None))
+        return 2
+
+    monkeypatch.setattr(handlers, "close_due", fake_close_due)
+    handlers.booking_polls_close({}, None)
+    assert seen == [(poll_env[0], "t", True)]

@@ -1,10 +1,12 @@
 # Deploy
 
-The stack has five Lambdas:
+The stack has six Lambdas:
 - `Refresh`: EventBridge, every 30 min 07:00–22:30 Europe/Warsaw, writes the schedule into Neon.
 - `Webhook`: public Function URL. Checks Telegram's secret token and async-invokes the worker.
 - `Worker`: handles the update (`/show`, free-text LLM chat).
 - `PollPost` / `PollClose`: the weekly attendance poll (see [Weekly poll](#weekly-poll)).
+- `BookingPollsClose`: every 20 minutes, closes the polls offered after `/book` (see
+  [Booking polls](#booking-polls)).
 
 Deploying does **not** move the bot: Telegram keeps sending updates wherever the webhook points
 (n8n, for the production bot) until you run `scripts/set_webhook.py`.
@@ -76,6 +78,30 @@ webhook or poll-job error. Note the `WebhookUrl` output.
 logs in to TwojTenis in their own browser; the token lasts 24 h. Local polling needs
 `TABLE_NAME=<table>` and AWS credentials. Design:
 `docs/superpowers/specs/2026-12-05-reservations-design.md`.
+
+## Booking polls
+After a successful `/book` the bot offers the organizer a poll in the group (`poll_chat_id`
+in SSM, the same group as the weekly poll; without it no offer is made). `BookingPollsClose`
+runs every `TICK_MINUTES` (20, in `poll_close.py`; the schedule follows it) and closes polls
+whose `close_at` has passed: `close_at` is TwojTenis's cancel deadline minus `CLOSE_MARGIN`
+(tick + 10 min = 30 min). Closing stops the poll, signs the yes-voters up for the game and DMs
+the organizer the head-count and a keep-or-cancel hint. A game less than 24 h away gets no offer.
+
+- **Migration `005`** adds `booking_polls` and `poll_votes`: re-run `scripts/db_init.py`
+  before deploying.
+- **Votes missing:** if Telegram counts more voters than are stored, the organizer gets a warning
+  instead of a head-count and the job fails once (alarm): check the webhook step below.
+- **Webhook:** re-run `scripts/set_webhook.py` once, so Telegram sends `poll_answer` updates
+  (see [Point the bot at the webhook](#point-the-bot-at-the-webhook)). Without it votes are
+  never stored and nobody is signed up at close.
+- **Optional SSM:** `default_club_id` and `default_sport` (default Błonia Sport, badminton)
+  are what commands use when none is named.
+- **Smoke test:** `/book` a game several days ahead, press 📊, vote in the group, then invoke
+  `BookingPollsClose` after temporarily setting that poll's `close_at` in the past
+  (`UPDATE booking_polls SET close_at = now() WHERE ...`): the organizer gets the DM and
+  `/list` shows `👥 N`.
+- A failed close raises, so the Lambda-errors alarm fires; the poll stays open and the next
+  tick retries (registrations are idempotent). A DM that keeps failing is dropped after 24 h.
 
 ## Weekly poll
 `PollPost` (Sunday 20:00 Europe/Warsaw) posts the attendance poll for the coming Saturday;
@@ -171,6 +197,11 @@ stores scores only, never question or answer text, so it can't supply the answer
 live, keep a **test bot** token in SSM; for the production bot this command is the cutover
 (rollback: run `setWebhook` back to the n8n URL). Polling (`python -m badminton_bot.bot`) stops
 working for a bot that has a webhook.
+
+The webhook subscribes to `message`, `callback_query` and `poll_answer`. The booking polls
+(`/book` offers a group poll) need `poll_answer`: **re-run `set_webhook.py` once after deploying
+the version that introduced them**, or votes never reach the bot and nobody is signed up when a
+poll closes. Telegram sends `poll_answer` only for non-anonymous polls the bot itself posted.
 
 ## Verify
 1. Invoke once: `aws lambda invoke --region eu-central-1 --function-name <Refresh fn> out.json`

@@ -6,7 +6,6 @@ from datetime import date
 
 from . import dates
 from .i18n import t
-from .twojtenis import CLUB_ID
 
 SPORTS = {
     **dict.fromkeys(("badminton", "бадминтон"), "badminton"),
@@ -15,9 +14,9 @@ SPORTS = {
 }
 
 
-def parse_args(arg: str, today: date) -> tuple[date, str] | None:
-    """Date and sport words in any order; today and badminton by default."""
-    sport, rest = "badminton", []
+def parse_args(arg: str, today: date, default_sport: str) -> tuple[date, str] | None:
+    """Date and sport words in any order; today and the default sport when omitted."""
+    sport, rest = default_sport, []
     for word in arg.split():
         if word.lower() in SPORTS:
             sport = SPORTS[word.lower()]
@@ -28,11 +27,11 @@ def parse_args(arg: str, today: date) -> tuple[date, str] | None:
     return (days[0], sport) if days else None
 
 
-async def reply(db, arg: str, lang: str, today: date) -> str:
-    if not (parsed := parse_args(arg, today)):
+async def reply(db, arg: str, lang: str, today: date, club_id: str, default_sport: str) -> str:
+    if not (parsed := parse_args(arg, today, default_sport)):
         return t("show_bad_date", lang, arg=html.escape(arg))
     day, sport = parsed
-    return render(await db.schedule_for(CLUB_ID, day, sport), day, sport, lang)
+    return render(await db.schedule_for(club_id, day, sport), day, sport, lang)
 
 
 def _court_key(court: str) -> tuple[int, str]:

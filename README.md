@@ -13,8 +13,8 @@ It is a Python rewrite of an earlier n8n workflow.
 > only for one-off document ingestion. A paid component has to earn its place. See
 > [Estimated running cost](#estimated-running-cost).
 
-> **Status:** court availability, the knowledge-base chat, user memory and the weekly poll are live.
-> TwojTenis bookings (`/register`, `/book`, …) are still on the roadmap, see [Roadmap](#roadmap).
+> **Status:** court availability, the knowledge-base chat, user memory, the weekly poll, TwojTenis
+> bookings and signing up for games (`/play`, `/noshow`, group polls) are live. See [Roadmap](#roadmap).
 
 ## What it does
 
@@ -24,6 +24,8 @@ It is a Python rewrite of an earlier n8n workflow.
 | **Ask anything about badminton** | Write normally. In groups, mention the bot or reply to it. It searches the club's documents and answers **in your language** (EN / PL / RU), naming the document and edition. |
 | **Memory (opt-in)** | `/memory` shows what is stored, `/forgetme` erases it. With consent the bot keeps today's chat, your preferred name, your level (1–5) and recent commands. |
 | **Weekly attendance poll** | Posted Sunday 20:00 for Saturday's game. On Friday 12:00 it closes the poll and DMs the admins the head-count and a court recommendation (enough courts, book one more, or consider cancelling). It never books or cancels anything itself. |
+| **Court bookings** | `/register` connects your TwojTenis account (you log in in your own browser; the token lasts 24 h), then `/book fri 18:00-20:00 1 2`, `/list` (with how many players are signed up) and `/delete <id>`. Every change waits for your ✅. |
+| **Signing up for games** | After `/book` the bot offers to post a poll in the group. It closes about 30 min before TwojTenis stops allowing cancellations, signs everyone who voted yes up, and DMs the organizer the head-count and a court recommendation. Anyone else uses `/play 12.12 19:00 @anna` (date, time, court or organizer; ✅ to confirm) and `/noshow` to withdraw. |
 | **Admin tools** | `/rag list` lists ingested documents, newest first, paginated (admins only). |
 
 ### Honest answers
@@ -39,11 +41,14 @@ flowchart LR
     WH -->|async invoke| WK[Worker Lambda<br/>aiogram + Pydantic AI]
     EB1[EventBridge<br/>every 30 min] --> RF[Refresh Lambda]
     EB2[EventBridge<br/>Sun 20:00 / Fri 12:00] --> PL[PollPost / PollClose Lambdas]
+    EB3[EventBridge<br/>every 20 min] --> BP[BookingPollsClose Lambda]
     RF -->|schedule cache| DB[(Neon Postgres<br/>pgvector + BM25)]
     RF -->|public API| TT[TwojTenis.pl]
     WK <--> DB
     PL <--> DB
     PL --> TG
+    BP <--> DB
+    BP --> TG
     WK -->|answers| TG
     WK -->|embed · judge| CF[Cloudflare Workers AI]
     WK -->|rerank| LQ[Liquid AI d1.2-ultra]
@@ -55,7 +60,7 @@ flowchart LR
 ```
 
 - **Webhook, then async Worker.** The webhook answers Telegram within 10 s and hands the update to the Worker (up to 300 s), so slow LLM calls never time out Telegram.
-- **Five Lambdas:** `Refresh`, `Webhook`, `Worker`, `PollPost`, `PollClose`. Infrastructure is AWS CDK in `infra/`.
+- **Six Lambdas:** `Refresh`, `Webhook`, `Worker`, `PollPost`, `PollClose`, `BookingPollsClose`. Infrastructure is AWS CDK in `infra/`.
 - **Monitoring:** CloudWatch alarms (worker, webhook and poll errors; 3+ failed refreshes in an hour) email you through SNS.
 - **Secrets** live in SSM Parameter Store under `/badminton-bot/`. Nothing is in the repo.
 - **Timezone:** everything uses Europe/Warsaw.
@@ -120,7 +125,9 @@ The chat falls through its list in order, with a 60 s timeout per model. An Open
 | `rag_eval` | no | `off`, `log` (default) or `feedback` |
 | `rag_debug` | no | `on` appends scores and sources to every answer |
 | `admin_ids` | no | Comma-separated Telegram ids allowed to use `/rag` and receive poll DMs |
-| `poll_chat_id` | no | Group chat for the weekly poll |
+| `poll_chat_id` | no | Group chat for the weekly poll and the per-booking polls |
+| `default_club_id` | no | Club the commands use when none is named; default Błonia Sport |
+| `default_sport` | no | Sport the commands use when none is named; default `badminton` |
 | `deepseek_api_key` | no | Read by `ingest.py` only, never by Lambda |
 
 ## Estimated running cost
@@ -159,6 +166,9 @@ uv run scripts/rag_recall.py --profile <aws-profile>  # retrieval quality, no LL
 | `src/badminton_bot/rag/` | extract, chunk, ingest, retrieve, evals |
 | `src/badminton_bot/polls.py`, `handlers.py` | weekly poll and Lambda entry points |
 | `src/badminton_bot/schedule.py`, `show.py`, `twojtenis.py` | court availability |
+| `src/badminton_bot/reservations.py` | `/register /unreg /list /book /delete`, the ✅/❌ confirmation |
+| `src/badminton_bot/play.py`, `booking_polls.py`, `poll_close.py` | `/play`, `/noshow`, the group poll after `/book` and its close job |
+| `src/badminton_bot/clubs.py` | known clubs; default club and sport |
 | `src/badminton_bot/locales/` | EN / PL / RU texts |
 | `infra/` | AWS CDK stack |
 | `migrations/` | idempotent SQL, applied by `scripts/db_init.py` |
@@ -169,5 +179,5 @@ uv run scripts/rag_recall.py --profile <aws-profile>  # retrieval quality, no LL
 More: [`docs/deploy.md`](docs/deploy.md) (runbook), [`docs/superpowers/specs/`](docs/superpowers/specs/) (designs), [`CLAUDE.md`](CLAUDE.md) (contributor notes).
 
 ## Roadmap
-- TwojTenis account linking and bookings. The `/register` and `/unreg` texts exist, but the commands are not wired in yet.
+- `/deleteall` (it must not touch the permanent weekly bookings), then natural-language booking by text and voice.
 - Move the n8n data and cut the production bot over.

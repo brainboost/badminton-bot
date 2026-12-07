@@ -8,6 +8,7 @@ import html
 import json
 import logging
 import re
+from collections.abc import Awaitable, Callable
 from datetime import date, datetime, time, timedelta
 from urllib.parse import parse_qs, urlsplit
 
@@ -19,6 +20,7 @@ from twojtenis_mcp.models import ApiErrorException
 
 from . import dates, twojtenis
 from .i18n import lang_of, t
+from .poll_close import cancel_deadline, start_of
 from .state import State
 
 log = logging.getLogger(__name__)
@@ -130,16 +132,29 @@ async def _bookings(token: str) -> list[dict]:
     return sorted(live, key=lambda b: (b["date"], b["start_time"], b["location_name"] or ""))
 
 
-async def _ask(
-    message: Message, store: State, user_id: int, command: str, payload: dict, text: str
+async def ask(
+    message: Message,
+    store: State,
+    user_id: int,
+    command: str,
+    payload: dict,
+    text: str,
+    lang: str | None = None,
+    buttons: tuple[str, str] | None = None,
 ) -> None:
     pending = store.add_pending(
         user_id=user_id, chat_id=message.chat.id, command=command, payload=payload
     )
-    lang = lang_of(message.from_user)
+    lang = lang or lang_of(message.from_user)  # a callback's message comes from the bot
     row = [
-        InlineKeyboardButton(text=t("btn_confirm", lang), callback_data=f"confirm:{pending}"),
-        InlineKeyboardButton(text=t("btn_cancel", lang), callback_data=f"cancel:{pending}"),
+        InlineKeyboardButton(
+            text=buttons[0] if buttons else t("btn_confirm", lang),
+            callback_data=f"confirm:{pending}",
+        ),
+        InlineKeyboardButton(
+            text=buttons[1] if buttons else t("btn_cancel", lang),
+            callback_data=f"cancel:{pending}",
+        ),
     ]
     await message.answer(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=[row]))
 
@@ -186,6 +201,19 @@ async def unreg(message: Message, store: State) -> None:
     await message.answer(t("unreg_ok", lang_of(message.from_user)))
 
 
+async def _signed_up(db, found: list[dict]) -> dict[str, int]:
+    """Players signed up per booking id (/play and the poll); empty if the lookup fails."""
+    counts = {}
+    try:
+        for b in found:
+            if session := await db.session_of_booking(b["id"]):
+                counts[b["id"]] = session["players"]
+    except Exception:
+        log.exception("counting players failed")
+        return {}
+    return counts
+
+
 @router.message(Command("list"))
 async def list_bookings(message: Message, db, store: State) -> None:
     lang, user_id = lang_of(message.from_user), message.from_user.id
@@ -209,9 +237,12 @@ async def list_bookings(message: Message, db, store: State) -> None:
     if not found:
         await message.answer(t("list_empty", lang))
         return
+    signed_up = await _signed_up(db, found)
     page = t("list_title", lang)
     for b in found:
         entry = f"{_line(b)}\n<code>{html.escape(b['id'])}</code>"
+        if signed_up.get(b["id"]):
+            entry += "\n" + t("list_players", lang, players=signed_up[b["id"]])
         if len(page) + len(entry) > PAGE_LIMIT:
             await message.answer(page)
             page = ""
@@ -220,7 +251,14 @@ async def list_bookings(message: Message, db, store: State) -> None:
 
 
 @router.message(Command("book"))
-async def book(message: Message, command: CommandObject, store: State) -> None:
+async def book(
+    message: Message,
+    command: CommandObject,
+    store: State,
+    club_id: str,
+    sport: str,
+    poll_chat_id: int = 0,
+) -> None:
     lang, user_id = lang_of(message.from_user), message.from_user.id
     if not await _token(message, store, user_id):
         return
@@ -229,7 +267,7 @@ async def book(message: Message, command: CommandObject, store: State) -> None:
         return
     day, start, end, numbers, description = parsed
     try:
-        schedule = await twojtenis.schedule_fetcher()(day)  # live: the cache lags by 30 min
+        schedule = await twojtenis.schedule_fetcher(club_id)(day)  # live: the cache lags by 30 min
     except ApiErrorException as e:
         await _failed(message, store, user_id, lang, e)
         return
@@ -257,13 +295,24 @@ async def book(message: Message, command: CommandObject, store: State) -> None:
     text = t("confirm_book", lang, items=items, description=html.escape(description))
     if datetime.combine(day, start, dates.WARSAW) - CANCEL_NOTICE <= now():
         text += "\n" + t("book_no_cancel", lang)
-    await _ask(
-        message, store, user_id, "book", {"courts": courts, "description": description}, text
+    await ask(
+        message,
+        store,
+        user_id,
+        "book",
+        {
+            "courts": courts,
+            "description": description,
+            "club_id": club_id,
+            "sport": sport,
+            "poll_chat_id": poll_chat_id,
+        },
+        text,
     )
 
 
 @router.message(Command("delete"))
-async def delete(message: Message, command: CommandObject, store: State) -> None:
+async def delete(message: Message, command: CommandObject, db, store: State) -> None:
     lang, user_id = lang_of(message.from_user), message.from_user.id
     if not (token := await _token(message, store, user_id)):
         return
@@ -279,23 +328,31 @@ async def delete(message: Message, command: CommandObject, store: State) -> None
         await message.answer(t("delete_not_found", lang, id=html.escape(wanted[:50])))
         return
     text = t("confirm_delete", lang, items=_line(found))
-    if deadline := found.get("cancel_until"):
-        when = datetime.fromisoformat(deadline)
-        # today the API sends naive Warsaw time
-        when = when.astimezone(dates.WARSAW) if when.tzinfo else when.replace(tzinfo=dates.WARSAW)
+    try:
+        if (game := await db.session_of_booking(wanted)) and game["players"]:
+            players = await db.session_players(game["id"])
+            names = ", ".join(html.escape(p["full_name"] or "?") for p in players)
+            key = "delete_players_stay" if len(game["courts"]) > 1 else "delete_players_warning"
+            text += "\n" + t(key, lang, count=game["players"], names=names)
+    except Exception:
+        log.exception("listing players failed")
+    if found.get("cancel_until"):
+        when = cancel_deadline(found, start_of(found))
         if when <= now():
             await message.answer(
                 t("delete_too_late", lang, items=_line(found), time=f"{when:%d.%m %H:%M}")
             )
             return
         text += "\n" + t("cancel_until", lang, time=f"{when:%d.%m %H:%M}")
-    await _ask(message, store, user_id, "delete", {"id": wanted, "item": _line(found)}, text)
+    await ask(message, store, user_id, "delete", {"id": wanted, "item": _line(found)}, text)
 
 
-async def _do_book(message: Message, db, token: str, user_id: int, payload: dict, lang: str):
+async def _do_book(
+    message: Message, db, user_id: int, payload: dict, lang: str, *, token: str, store: State
+):
     api = twojtenis.reservations_api(payload["description"])
     result = await api.make_bulk_reservation(
-        club_id=twojtenis.CLUB_ID, court_bookings=payload["courts"], access_token=token
+        club_id=payload["club_id"], court_bookings=payload["courts"], access_token=token
     )
     made = result["reservations"]
     if not made:  # an empty answer proves nothing either way
@@ -306,7 +363,8 @@ async def _do_book(message: Message, db, token: str, user_id: int, payload: dict
             await db.add_reservation(
                 reservation_id=b["id"],
                 user_id=user_id,
-                club_id=twojtenis.CLUB_ID,
+                club_id=payload["club_id"],
+                sport=payload["sport"],
                 location_id=b["location_id"],
                 court=b["location_name"],
                 date=b["date"][:10],
@@ -321,9 +379,27 @@ async def _do_book(message: Message, db, token: str, user_id: int, payload: dict
     if missing := [c for c in payload["courts"] if c["location_id"] not in booked]:
         items = "\n".join(_line(c) for c in missing)
         await message.answer(t("book_partial", lang, items=items))
+    # imported here: booking_polls imports this module
+    from . import booking_polls
+
+    try:  # the booking stands whatever happens to the poll offer
+        await booking_polls.offer(
+            message,
+            store,
+            user_id,
+            made,
+            payload["club_id"],
+            payload["sport"],
+            payload.get("poll_chat_id", 0),
+            lang,
+        )
+    except Exception:
+        log.exception("offering a poll failed")
 
 
-async def _do_delete(message: Message, db, token: str, payload: dict, lang: str):
+async def _do_delete(
+    message: Message, db, user_id: int, payload: dict, lang: str, *, token: str, **_
+):
     result = await twojtenis.reservations_api().delete_reservation(
         booking_id=payload["id"], access_token=token
     )
@@ -331,7 +407,13 @@ async def _do_delete(message: Message, db, token: str, payload: dict, lang: str)
         await message.answer(t("delete_not_found", lang, id=html.escape(payload["id"])))
         return
     try:
+        game = await db.session_of_booking(payload["id"])
+        poll = await db.booking_poll_for_reservation(game["id"]) if game else None
         await db.cancel_reservation(payload["id"])
+        # the game's last court: its poll has nothing left to decide
+        if poll and not poll["closed_at"] and not await db.session_of(game["id"]):
+            await message.bot.stop_poll(chat_id=poll["chat_id"], message_id=poll["message_id"])
+            await db.close_booking_poll(poll["id"], 0)
     except Exception:
         log.exception("marking reservation %s cancelled failed", payload["id"])
     await message.answer(t("delete_ok", lang, items=payload["item"]))
@@ -352,16 +434,29 @@ async def confirmation(callback: CallbackQuery, db, store: State) -> None:
     if action == "cancel":
         await message.answer(t("cancelled", lang))
         return
-    if not (token := store.get_token(user_id)):
-        await message.answer(t("not_registered", lang))
+    run = ACTIONS.get(pending["command"])
+    if not run:  # the item is consumed already: nothing left to run
+        await message.answer(t("expired", lang))
         return
+    extra = {"store": store}
+    if pending["command"] in NEEDS_TOKEN:
+        if not (token := store.get_token(user_id)):
+            await message.answer(t("not_registered", lang))
+            return
+        extra["token"] = token
     try:
-        if pending["command"] == "book":
-            await _do_book(message, db, token, user_id, pending["payload"], lang)
-        else:
-            await _do_delete(message, db, token, pending["payload"], lang)
+        await run(message, db, user_id, pending["payload"], lang, **extra)
     except ApiErrorException as e:
         await _failed(message, store, user_id, lang, e)
-    except Exception:  # the request may have gone through: never "try again"
-        await message.answer(t("twojtenis_unavailable", lang))
+    except Exception:
+        # a TwojTenis request may have gone through: never "try again" for those
+        key = "twojtenis_unavailable" if pending["command"] in NEEDS_TOKEN else "generic_error"
+        await message.answer(t(key, lang))
         raise  # on_error logs it; it sends nothing for a button press
+
+
+# What a confirmed button runs, by the pending item's command. Other modules add their own
+# (play.py registers "play" and "noshow"). Every action gets `store`; those in NEEDS_TOKEN also
+# get `token`, the user's TwojTenis token.
+ACTIONS: dict[str, Callable[..., Awaitable[None]]] = {"book": _do_book, "delete": _do_delete}
+NEEDS_TOKEN = frozenset({"book", "delete"})

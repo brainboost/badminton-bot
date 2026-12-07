@@ -14,6 +14,7 @@ from aws_cdk import aws_sns_subscriptions as subs
 from constructs import Construct
 
 from badminton_bot import polls
+from badminton_bot.poll_close import TICK_MINUTES
 
 SSM_PREFIX = "/badminton-bot"
 # Absolute: the CDK (jsii) process resolves relative paths from its own working directory.
@@ -92,6 +93,17 @@ class BotStack(Stack):
                     ),
                 )
 
+        # Per-booking polls (offered after /book): close the due ones every TICK_MINUTES. A failed
+        # run is retried by the next tick (a poll stays open until its organizer DM went out).
+        booking_polls_close = function("BookingPollsClose", "booking_polls_close", 60, memory=256)
+        booking_polls_close.configure_async_invoke(retry_attempts=0)
+        scheduler.Schedule(
+            self,
+            "BookingPollsCloseSchedule",
+            schedule=scheduler.ScheduleExpression.rate(Duration.minutes(TICK_MINUTES)),
+            target=targets.LambdaInvoke(booking_polls_close),
+        )
+
         # Up to 4 models x 60 s LLM timeout, plus Telegram calls.
         worker = function("Worker", "worker", 300)
         # Not retried: replies and bookings are side effects; the user can resend.
@@ -134,7 +146,7 @@ class BotStack(Stack):
 
         topic = sns.Topic(self, "Alarms")
         topic.add_subscription(subs.EmailSubscription(alarm_email))
-        for fn in (worker, webhook, poll_post, poll_close):
+        for fn in (worker, webhook, poll_post, poll_close, booking_polls_close):
             fn.metric_errors(period=Duration.hours(1)).create_alarm(
                 self,
                 f"{fn.node.id}Failing",

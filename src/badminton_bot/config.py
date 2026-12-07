@@ -4,6 +4,8 @@ from functools import cache
 
 import boto3
 
+from . import clubs
+
 _SECRETS = ("bot_token", "webhook_secret", "database_url")
 # Without it, chat skips OpenRouter and uses freellmpool's keyless providers only.
 _OPTIONAL = (
@@ -15,6 +17,8 @@ _OPTIONAL = (
     "admin_ids",
     "poll_chat_id",
     "liquid_api_key",
+    "default_club_id",
+    "default_sport",
 )
 
 _RAG_EVAL = ("off", "log", "feedback")
@@ -35,7 +39,7 @@ def parse_ids(value: str) -> frozenset[int]:
     return frozenset(int(x) for x in value.replace(",", " ").split() if x.isdigit())
 
 
-def _int_or_zero(value: str) -> int:
+def int_or_zero(value: str) -> int:
     """A typo in an optional parameter must not break webhook and worker, which share the loader."""
     try:
         return int(value)
@@ -58,6 +62,8 @@ class Config:
     poll_chat_id: int = 0  # group chat for the weekly poll; 0 = not configured
     cloudflare_fallbacks: tuple[tuple[str, str], ...] = ()  # (account id, token), in order
     liquid_api_key: str = ""  # reranker; without it search keeps the fused order
+    default_club_id: str = clubs.DEFAULT_CLUB_ID  # club and sport commands use when none is named
+    default_sport: str = clubs.DEFAULT_SPORT
 
 
 def _fallbacks(values: dict[str, str]) -> tuple[tuple[str, str], ...]:
@@ -88,7 +94,9 @@ def load() -> Config:
         rag_eval=rag_eval if (rag_eval := values.get("rag_eval", "log")) in _RAG_EVAL else "log",
         rag_debug=values.get("rag_debug", "off") == "on",
         admin_ids=parse_ids(values.get("admin_ids", "")),
-        poll_chat_id=_int_or_zero(values.get("poll_chat_id", "")),
+        poll_chat_id=int_or_zero(values.get("poll_chat_id", "")),
         cloudflare_fallbacks=_fallbacks(values),
         liquid_api_key=values.get("liquid_api_key", ""),
+        default_club_id=values.get("default_club_id") or clubs.DEFAULT_CLUB_ID,
+        default_sport=values.get("default_sport") or clubs.DEFAULT_SPORT,
     )

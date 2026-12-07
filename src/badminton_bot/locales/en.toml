@@ -8,6 +8,8 @@ help = """<b>Commands</b>
 /list — your court bookings
 /book — book courts: /book fri 18:00-20:00 1 2
 /delete — cancel a booking: /delete &lt;id from /list&gt;
+/play — sign up for a booked game: /play 12.12 19:00 @anna
+/noshow — withdraw your sign-up
 /memory — what I remember about you
 /forgetme — erase it
 /help — this message"""
@@ -83,3 +85,63 @@ book_partial = """⚠️ <b>Not confirmed</b>
 Check /list."""
 delete_too_late = """⛔ {items}
 Too late to cancel: TwojTenis allowed it until {time}."""
+play_usage = """🤔 Use: /play &lt;date&gt; [time] [court] [@organizer]
+Example: /play 12.12 19:00 @anna
+Only games booked through this bot can be joined."""
+play_none = "🤷 No booked game matches that."
+play_nearest = "<i>Upcoming games: {dates}</i>"
+play_pick = "Several games match. Which one?"
+confirm_play = """<b>Join this game?</b>
+{session}
+Signed up so far: {players}"""
+play_ok = """✅ <b>You're in</b>
+{session}
+Signed up: {players}"""
+play_already = "👌 You're already signed up for this game."
+play_gone = "⌛ That game is no longer available."
+play_notify = """👥 {name} joined your game
+{session}
+Signed up: {players}"""
+noshow_none = "🤷 You have no matching sign-up to withdraw."
+noshow_pick = "Which game do you want to withdraw from?"
+confirm_noshow = """<b>Withdraw from this game?</b>
+{session}"""
+noshow_ok = """👌 <b>You're out</b>
+{session}
+Signed up: {players}"""
+noshow_late = "<i>⚠️ It starts in less than 24 hours: the organizer can no longer cancel a court.</i>"
+noshow_notify = """👋 {name} withdrew from your game
+{session}
+Signed up: {players}"""
+btn_poll_yes = "📊 Post poll"
+btn_poll_no = "No thanks"
+poll_offer = """📊 Post a poll in the group so the others can say they're coming?
+It closes {closes}, shortly before TwojTenis stops allowing cancellations. Everyone who votes yes is signed up for the game."""
+poll_question = """🏸 {club}: {when}
+Courts: {courts}
+Organizer: {organizer}"""
+poll_description = "Closes {closes}. Everyone who votes yes is signed up for the game."
+poll_yes = "Yes ✅"
+poll_yes_plus = "Yes +1 ✅✅"
+poll_no = "No 😢"
+poll_posted = "✅ Poll posted in the group. It closes {closes}."
+poll_already = "👌 This booking already has a poll."
+poll_failed = "⚠️ I couldn't post the poll. The booking itself is fine; post one by hand if you want."
+poll_closed = """📊 <b>Poll closed</b>
+{game}
+Signed up: {players} · room for {capacity} on {courts} courts
+{verdict}
+TwojTenis allows cancelling until {deadline}."""
+poll_closed_skipped = """
+Could not sign up: {names}."""
+verdict_cancel = "Few players: consider cancelling a court."
+verdict_fits = "Everyone fits."
+verdict_ok = "Fine: rotation covers the {extra} extra."
+verdict_borderline = "{extra} extra: borderline, consider booking one more court."
+verdict_book = "{extra} extra: book one more court."
+list_players = "👥 {players} signed up"
+delete_players_warning = "⚠️ {count} signed up for this game: {names}. Cancelling removes their sign-ups; they are not told."
+poll_votes_missing = """⚠️ <b>Poll closed, votes missing</b>
+{game}
+Telegram counted {voters} voters but I stored {stored}. Check the poll in the group before cancelling anything."""
+delete_players_stay = "⚠️ {count} signed up for this game: {names}. Their sign-ups stay while another court is booked."

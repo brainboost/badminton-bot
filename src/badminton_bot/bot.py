@@ -32,7 +32,19 @@ from chatgpt_md_converter import telegram_format
 from pydantic_ai.exceptions import FallbackExceptionGroup
 from pydantic_ai.models import Model
 
-from . import cloudflare, config, dates, history, liquid, llm, reservations, show
+from . import (
+    booking_polls,
+    cloudflare,
+    clubs,
+    config,
+    dates,
+    history,
+    liquid,
+    llm,
+    play,
+    reservations,
+    show,
+)
 from .db import Db
 from .i18n import lang_of, t
 from .rag import evals
@@ -162,6 +174,7 @@ async def forgetme(message: Message, db: Db, user: dict, store: State | None = N
     if store:  # None only in local polling without TABLE_NAME
         store.delete_token(user["id"])
         store.delete_login(user["id"])
+    await db.delete_player_data(user["id"])  # votes, sign-ups, polls they organized
     await db.delete_reservations(user["id"])  # bookings at TwojTenis stay
     await history.forget(db, user["id"])
     user["memory_consent"] = False  # so CommandLog doesn't store /forgetme itself
@@ -237,8 +250,12 @@ async def level(callback: CallbackQuery, db: Db, user: dict) -> None:
 
 
 @router.message(Command("show"))
-async def show_command(message: Message, command: CommandObject, db: Db) -> None:
-    text = await show.reply(db, command.args or "", lang_of(message.from_user), dates.today())
+async def show_command(
+    message: Message, command: CommandObject, db: Db, club_id: str, sport: str
+) -> None:
+    text = await show.reply(
+        db, command.args or "", lang_of(message.from_user), dates.today(), club_id, sport
+    )
     await message.answer(text)
 
 
@@ -397,6 +414,8 @@ async def on_error(event: ErrorEvent) -> None:
 dp = Dispatcher()
 dp.update.outer_middleware(DbMiddleware())
 dp.include_router(reservations.router)  # first: a pasted login URL must not reach chat
+dp.include_router(play.router)
+dp.include_router(booking_polls.router)
 dp.include_router(router)
 
 
@@ -420,6 +439,9 @@ async def main() -> None:
         rag_eval=rag_eval if rag_eval in ("off", "log", "feedback") else "log",
         rag_debug=rag_debug,
         admin_ids=admin_ids,
+        poll_chat_id=config.int_or_zero(os.environ.get("POLL_CHAT_ID", "")),
+        club_id=os.environ.get("DEFAULT_CLUB_ID", clubs.DEFAULT_CLUB_ID),
+        sport=os.environ.get("DEFAULT_SPORT", clubs.DEFAULT_SPORT),
         store=State(boto3.resource("dynamodb").Table(table)) if table else None,
     )
 
