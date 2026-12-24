@@ -12,7 +12,8 @@ when it needs one, then carries on with that command.
 You: /book fri 18:00-20:00 1 2
 Bot: 🔐 Log in to TwojTenis to continue. [Log in]
      1. Tap Log in and sign in
-     2. On the TwojTenis home page: menu → Copy link
+     2. The TwojTenis home page opens. It looks logged out: that's fine.
+        Menu → Copy link
      3. Come back and paste it here (15 min)
 You: https://app.twojtenis.pl/?code=…     (the bot deletes it)
 Bot: ✅ Connected until 25.12 16:20
@@ -68,9 +69,14 @@ command afterwards. Private chats only, as today.
   `/booking/*`, `/reservation/*`, `/payment/*` and `/confirm-payment`, so our landing page `/` stays
   in the browser. On Android the claimed paths are in the app itself and unknown: if it takes `/`,
   the user lands in the app and has no address to copy.
-- **Check before building**, with today's `/register`, which uses the same link: Android and iPhone,
-  in-app and external browser, with the TwojTenis app installed. Can the address be copied, and is
-  the second login free of a password? If Android opens the app, revisit this section.
+- **Checked on an iPhone (2026-12-24, today's `/register`).** The link opens in Telegram's own web
+  panel, the full address can be copied, and X closes the panel. `/list` then works. On a second
+  `/register` Telegram asks "Open link?", then the TwojTenis home page appears, looking logged out.
+- **The home page always looks logged out,** even when the login worked: the site ignores a login it
+  did not start. The message must say so, or users will think it failed and tap ZALOGUJ. What counts
+  is `?code=` in the address. Not confirmed: whether the second login really skipped the password.
+- **Still to check: Android,** with the TwojTenis app installed. If the app opens instead of the
+  page, revisit this section.
 
 ## Renewing the token
 
