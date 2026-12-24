@@ -11,14 +11,16 @@ when it needs one, then carries on with that command.
 ```
 You: /book fri 18:00-20:00 1 2
 Bot: 🔐 Log in to TwojTenis to continue. [Log in]
-     Then copy the page address and paste it here (15 min).
+     1. Tap Log in and sign in
+     2. On the TwojTenis home page: menu → Copy link
+     3. Come back and paste it here (15 min)
 You: https://app.twojtenis.pl/?code=…     (the bot deletes it)
 Bot: ✅ Connected until 25.12 16:20
 Bot: Book Badminton 1, 2 …?  [✅] [❌]
 ```
 
-**Scope.** Remove `/register`; rename `/unreg` to `/logout`; log in from `/list`, `/book` and
-`/delete`; resume the command afterwards. Private chats only, as today.
+**Scope.** Remove `/register` and `/unreg`; log in from `/list`, `/book` and `/delete`; resume the
+command afterwards. Private chats only, as today.
 
 **Not included.** Automatic redirect back to the bot (see Approaches), changes to `twojtenis_mcp`
 (a separate later task), natural-language booking.
@@ -36,8 +38,8 @@ Bot: Book Badminton 1, 2 …?  [✅] [❌]
 ## Behaviour
 
 - **Asking.** Without a valid token, `/list`, `/book` and `/delete` reply with the login message: a
-  URL button, the paste instructions and the privacy note (only an access token is stored, for at
-  most 24 hours, never a password; `/logout` deletes it at once).
+  URL button, the paste instructions and a one-line privacy note (only an access token is stored,
+  used for at most 24 hours, never a password; `/forgetme` erases it with everything else).
 - **Resuming.** The command's text is saved with the pending login (15 min). After a successful
   paste the bot says until when it is connected, then runs the command as if it had just been sent.
   Arguments are checked at that point, as `/book` does today.
@@ -50,11 +52,32 @@ Bot: Book Badminton 1, 2 …?  [✅] [❌]
 - **Several commands waiting.** Only the newest login link and its command count.
 - **Failed paste** (wrong or old address, expired or used code): the bot tells the user to send the
   command again, which gives a new link.
-- **`/logout`** deletes the token and the pending login, including the saved command. `/forgetme`
-  still does this too. The bot forgets the token; it does not end the user's browser session at
-  TwojTenis.
+- **No logout command.** The token expires by itself within 24 hours. `/forgetme` still deletes the
+  token and the pending login, including the saved command.
 - **Removed commands.** `/register`, `/unreg` and `/unregister` get no reply, like any unknown
   command.
+
+## On a phone
+
+- **Which browser.** A plain URL button. The user's Telegram settings decide whether it opens in
+  Telegram's in-app browser or the phone's own; the Bot API has no option to choose. The
+  instructions must therefore work in both and not name one browser's menu only.
+- **Why not force the phone's browser.** Only a Mini App can (`WebApp.openLink`), which adds a
+  screen and still needs the paste.
+- **The TwojTenis phone app.** It is linked to `app.twojtenis.pl`. On iOS it claims only `/club/*`,
+  `/booking/*`, `/reservation/*`, `/payment/*` and `/confirm-payment`, so our landing page `/` stays
+  in the browser. On Android the claimed paths are in the app itself and unknown: if it takes `/`,
+  the user lands in the app and has no address to copy.
+- **Check before building**, with today's `/register`, which uses the same link: Android and iPhone,
+  in-app and external browser, with the TwojTenis app installed. Can the address be copied, and is
+  the second login free of a password? If Android opens the app, revisit this section.
+
+## Renewing the token
+
+Not possible. Verified 2026-10-07: asking for `offline_access` returned no refresh token
+(`research/2026-10-07-twojtenis-auth0.md`). There is nothing longer-lived to store beside the user
+name. What helps instead is the user's own browser session at Auth0: while it lives, the login
+button goes straight to the TwojTenis page without a password.
 
 ## Data
 
@@ -67,9 +90,9 @@ Bot: Book Badminton 1, 2 …?  [✅] [❌]
 ## What changes
 
 - `reservations.py`: a shared "ask for login" step used by the three commands, the 401 path and the
-  ✅ button; resuming in the paste handler; `/logout`.
+  ✅ button; resuming in the paste handler; `/register` and `/unreg` removed.
 - `state.py`: the `command` field.
-- `locales/{en,pl,ru}.toml`: help, login, success, failure and logout texts.
+- `locales/{en,pl,ru}.toml`: help, login, success and failure texts; the logout text goes.
 - `README.md`, `docs/deploy.md`, `CLAUDE.md`: command names and the login description.
 
 ## Tests
@@ -79,9 +102,8 @@ Bot: Book Badminton 1, 2 …?  [✅] [❌]
 - A 401 before confirmation saves the command; a 401 or missing token after ✅ does not, and nothing
   is retried.
 - A second command replaces the first login; the first link's address is then refused.
-- `/logout` removes the token and the pending login.
-- Manual, with the owner's account on a phone: the button opens, the address can be copied from
-  Telegram's browser, and `/list` resumes.
+- `/forgetme` removes the token and the pending login.
+- Manual, with the owner's account on a phone: log in from `/list` and see it resume.
 
 ## Left to the builder
 
