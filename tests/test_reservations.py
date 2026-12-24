@@ -232,18 +232,128 @@ async def test_list(api, logged_in):
     assert "12.12.2026" in msg.sent[0] and "<code>b1</code>" in msg.sent[0]
 
 
-async def test_without_token_nothing_is_called(api, state):
-    msg = Msg()
-    await r.list_bookings(msg, Db(), state)
-    await r.book(msg, NS(args="12.12 18-19 1"), state, BLONIA, "badminton")
-    assert all("/register" in text for text in msg.sent) and len(msg.sent) == 2
+def login_query(msg):
+    """The query of the login button's link."""
+    return parse_qs(urlsplit(msg.keyboard.inline_keyboard[0][0].url).query)
 
 
-async def test_rejected_token_is_deleted(api, logged_in):
+def pasted(state_param, code="abc"):
+    return Msg(f"https://app.twojtenis.pl/?code={code}&state={state_param}")
+
+
+@pytest.fixture
+def exchange(monkeypatch):
+    codes = []
+
+    async def fake(code, verifier):
+        codes.append((code, verifier))
+        return "jwt", 4_000_000_000
+
+    monkeypatch.setattr(twojtenis, "exchange_code", fake)
+    return codes
+
+
+async def test_without_token_each_command_offers_a_login_and_is_remembered(api, state):
+    for call, saved in [
+        (lambda m: r.list_bookings(m, Db(), state), "list"),
+        (
+            lambda m: r.book(m, NS(args="12.12 18-19 1"), state, BLONIA, "badminton"),
+            "book 12.12 18-19 1",
+        ),
+        (lambda m: r.delete(m, NS(args="b1"), Db(), state), "delete b1"),
+    ]:
+        msg = Msg()
+        await call(msg)
+        assert msg.sent == [t("login_ask", "en")]
+        login = state.get_login(5)
+        assert login["command"] == saved
+        query = login_query(msg)
+        assert query["state"] == [login["state"]] and query["code_challenge_method"] == ["S256"]
+    assert api.calls == []
+
+
+async def test_rejected_token_is_deleted_and_the_command_waits_for_a_login(api, logged_in):
     api.error = ApiErrorException("AUTHENTICATION_REQUIRED", "no")
     msg = Msg()
-    await r.list_bookings(msg, Db(), logged_in)
-    assert "/register" in msg.sent[0] and logged_in.get_token(5) is None
+    await r.delete(msg, NS(args="b1"), Db(), logged_in)
+    assert msg.sent == [t("login_ask", "en")] and logged_in.get_token(5) is None
+    assert logged_in.get_login(5)["command"] == "delete b1"
+
+
+async def test_login_resumes_book_up_to_the_confirmation(api, state, exchange):
+    msg = Msg()
+    await r.book(msg, NS(args="12.12 18-20 1 2"), state, BLONIA, "badminton")
+    verifier = state.get_login(5)["verifier"]
+    paste = pasted(login_query(msg)["state"][0])
+    await r.pasted_login(paste, Db(), state, BLONIA, "badminton")
+    assert exchange == [("abc", verifier)] and paste.deleted
+    assert state.get_token(5) == "jwt" and state.get_login(5) is None
+    assert len(paste.sent) == 2 and "connected until" in paste.sent[0]
+    assert "Badminton 1" in paste.sent[1] and "Badminton 2" in paste.sent[1]
+    assert paste.keyboard.inline_keyboard[0][0].callback_data.startswith("confirm:")
+    assert api.calls == []  # nothing is booked before the button
+
+    again = pasted(login_query(msg)["state"][0])  # the same address twice runs nothing more
+    await r.pasted_login(again, Db(), state, BLONIA, "badminton")
+    assert again.sent == [t("login_failed", "en")] and len(exchange) == 1
+
+
+async def test_login_resumes_list_and_delete(api, state, exchange):
+    msg = Msg()
+    await r.list_bookings(msg, Db(), state)
+    paste = pasted(login_query(msg)["state"][0])
+    await r.pasted_login(paste, Db(), state, BLONIA, "badminton")
+    assert len(paste.sent) == 2 and "<code>b1</code>" in paste.sent[1]
+
+    state.delete_token(5)
+    await r.delete(msg, NS(args="b1"), Db(), state)
+    paste = pasted(login_query(msg)["state"][0])
+    await r.pasted_login(paste, Db(), state, BLONIA, "badminton")
+    assert paste.keyboard.inline_keyboard[0][0].callback_data.startswith("confirm:")
+    assert api.calls == []
+
+
+async def test_wrong_or_replaced_link_is_refused(api, state, exchange):
+    first, second = Msg(), Msg()
+    await r.list_bookings(first, Db(), state)
+    await r.delete(second, NS(args="b1"), Db(), state)
+    for old in ("wrong", login_query(first)["state"][0]):
+        paste = pasted(old)
+        await r.pasted_login(paste, Db(), state, BLONIA, "badminton")
+        assert paste.sent == [t("login_failed", "en")] and paste.deleted
+    assert exchange == [] and state.get_token(5) is None
+    assert state.get_login(5)["command"] == "delete b1"  # the newest link still works
+
+
+async def test_rejected_code_runs_nothing(api, state, monkeypatch):
+    async def refuse(code, verifier):
+        raise ApiErrorException("OAUTH_FAILED", "HTTP 403")
+
+    monkeypatch.setattr(twojtenis, "exchange_code", refuse)
+    msg = Msg()
+    await r.list_bookings(msg, Db(), state)
+    paste = pasted(login_query(msg)["state"][0])
+    await r.pasted_login(paste, Db(), state, BLONIA, "badminton")
+    assert paste.sent == [t("login_failed", "en")] and state.get_token(5) is None
+
+
+async def test_token_rejected_after_the_button_asks_to_send_the_command_again(
+    api, logged_in, exchange
+):
+    msg = Msg()
+    await r.book(msg, NS(args="12.12 18-19 1"), logged_in, BLONIA, "badminton")
+    api.error = ApiErrorException("AUTHENTICATION_REQUIRED", "no")
+    cb = Callback(msg.keyboard.inline_keyboard[0][0].callback_data)
+    cb.message.from_user = NS(id=42, language_code=None)  # the bot itself, as in Telegram
+    await r.confirmation(cb, Db(), logged_in)
+    (text,) = cb.message.sent
+    assert t("login_resend", "en") in text and logged_in.get_token(5) is None
+    assert logged_in.get_login(5)["command"] == "" and logged_in.get_login(42) is None
+
+    api.error = None
+    paste = pasted(login_query(cb.message)["state"][0])
+    await r.pasted_login(paste, Db(), logged_in, BLONIA, "badminton")
+    assert len(paste.sent) == 1 and api.calls == []  # connected, nothing rerun
 
 
 async def test_network_error_while_booking_is_not_retried(api, logged_in):
@@ -255,34 +365,11 @@ async def test_network_error_while_booking_is_not_retried(api, logged_in):
     assert "/list" in cb.message.sent[0]
 
 
-async def test_register_roundtrip(state, monkeypatch):
-    msg = Msg()
-    await r.register(msg, state)
-    url = msg.sent[0].split('href="')[1].split('"')[0].replace("&amp;", "&")
-    query = parse_qs(urlsplit(url).query)
-    assert query["code_challenge_method"] == ["S256"]
-
-    async def exchange(code, verifier):
-        assert code == "abc" and verifier == state.get_login(5)["verifier"]
-        return "jwt", 4_000_000_000
-
-    monkeypatch.setattr(twojtenis, "exchange_code", exchange)
-    bad = Msg("https://app.twojtenis.pl/?code=abc&state=wrong")
-    await r.pasted_login(bad, state)
-    assert state.get_token(5) is None and bad.deleted
-
-    good = Msg(f"https://app.twojtenis.pl/?code=abc&state={query['state'][0]}")
-    await r.pasted_login(good, state)
-    assert state.get_token(5) == "jwt" and good.deleted and state.get_login(5) is None
-
-    await r.unreg(Msg(), state)
-    assert state.get_token(5) is None
-
-
 @pytest.mark.parametrize(
     ("text", "handler"),
     [
-        ("/register", "register"),
+        ("/register", None),  # removed: no reply, like any unknown command
+        ("/book 12.12 18-19 1", "book"),
         ("https://app.twojtenis.pl/?code=abc&state=s", "pasted_login"),
         ("/list", "list_bookings"),
     ],
@@ -329,13 +416,25 @@ async def test_dispatcher_routes_to_reservations(state, monkeypatch, text, handl
     }
     if text.startswith("/"):
         update["message"]["entities"] = [{"type": "bot_command", "offset": 0, "length": len(text)}]
-    await bot.dp.feed_raw_update(Bot("42:x"), update, database_url="", llm_model=None, store=state)
-    expected = {
-        "register": "authorize?",
-        "pasted_login": "Couldn't connect",  # no pending login
-        "list_bookings": "/register",
-    }[handler]
+    await bot.dp.feed_raw_update(
+        Bot("42:x"),
+        update,
+        database_url="",
+        llm_model=None,
+        store=state,
+        club_id=BLONIA,
+        sport="badminton",
+        poll_chat_id=0,
+    )
     replies = [m for m in sent if isinstance(m, SendMessage)]
+    if handler is None:
+        assert replies == []
+        return
+    expected = {
+        "pasted_login": "Couldn't connect",  # no pending login
+        "list_bookings": "Log in to TwojTenis",
+        "book": "Log in to TwojTenis",
+    }[handler]
     assert len(replies) == 1 and expected in replies[0].text
     assert any(isinstance(m, DeleteMessage) for m in sent) == (handler == "pasted_login")
 
@@ -495,7 +594,7 @@ async def test_confirmation_dispatches_by_command_without_a_token(state, monkeyp
     assert cb.message.sent == []
 
 
-async def test_confirmation_needing_a_token_still_asks_for_registration(state, monkeypatch):
+async def test_confirmation_needing_a_token_asks_for_a_login(state, monkeypatch):
     called = []
 
     async def book(message, db, user_id, payload, lang, *, token, store):
@@ -505,7 +604,8 @@ async def test_confirmation_needing_a_token_still_asks_for_registration(state, m
     pending = state.add_pending(user_id=5, chat_id=5, command="book", payload={})
     cb = Callback(f"confirm:{pending}")
     await r.confirmation(cb, Db(), state)
-    assert called == [] and cb.message.sent == [t("not_registered", "en")]
+    assert called == [] and t("login_resend", "en") in cb.message.sent[0]
+    assert state.get_login(5)["command"] == ""
 
 
 async def test_confirmation_for_an_unknown_command_says_expired(state):

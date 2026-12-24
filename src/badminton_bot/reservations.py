@@ -1,5 +1,7 @@
-"""/register, /unreg, /list, /book, /delete. Private chats only.
+"""/list, /book, /delete. Private chats only.
 
+They need a TwojTenis token (24 h, not renewable). Without one the bot sends a login link,
+remembers the command and runs it once the user pastes back the address they landed on.
 Booking and cancelling run only from a ✅ button: a single-use pending item in DynamoDB. Neither is
 ever retried.
 """
@@ -15,7 +17,7 @@ from urllib.parse import parse_qs, urlsplit
 from aiogram import F, Router
 from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import Command, CommandObject
-from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, User
 from twojtenis_mcp.models import ApiErrorException
 
 from . import dates, twojtenis
@@ -83,10 +85,23 @@ def parse_booking(arg: str, at: datetime) -> tuple[date, time, time, list[int], 
     return day, start, end, courts, description or f"{PLAYERS_PER_COURT * len(courts)} players"
 
 
-async def _token(message: Message, store: State, user_id: int) -> str | None:
-    if token := store.get_token(user_id):
+async def ask_login(message: Message, store: State, user: User, command: str = "") -> None:
+    """Send the login button. `command` ("book fri 18-20 1") runs after the login; without one the
+    user is told to send it again. `user` is explicit: a button's message comes from the bot."""
+    lang = lang_of(user)
+    url, verifier, state = twojtenis.login_link()
+    store.put_login(user.id, verifier=verifier, state=state, command=command)
+    text = t("login_ask", lang)
+    if not command:
+        text += "\n\n" + t("login_resend", lang)
+    button = InlineKeyboardButton(text=t("btn_login", lang), url=url)
+    await message.answer(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=[[button]]))
+
+
+async def _token(message: Message, store: State, command: str) -> str | None:
+    if token := store.get_token(message.from_user.id):
         return token
-    await message.answer(t("not_registered", lang_of(message.from_user)))
+    await ask_login(message, store, message.from_user, command)
     return None
 
 
@@ -103,12 +118,13 @@ def _reason(e: ApiErrorException) -> str:
 
 
 async def _failed(
-    message: Message, store: State, user_id: int, lang: str, e: ApiErrorException
+    message: Message, store: State, user: User, e: ApiErrorException, command: str = ""
 ) -> None:
+    lang = lang_of(user)
     log.warning("twojtenis call failed: %s %s %s", e.code, e.message, e.details)
     if e.code == "AUTHENTICATION_REQUIRED":
-        store.delete_token(user_id)
-        await message.answer(t("not_registered", lang))
+        store.delete_token(user.id)
+        await ask_login(message, store, user, command)
     elif e.code == "REQUEST_FAILED" or e.details.get("status", 0) >= 500:
         # the request may still have reached TwojTenis
         await message.answer(t("twojtenis_unavailable", lang))
@@ -159,17 +175,10 @@ async def ask(
     await message.answer(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=[row]))
 
 
-@router.message(Command("register"))
-async def register(message: Message, store: State) -> None:
-    url, verifier, state = twojtenis.login_link()
-    store.put_login(message.from_user.id, verifier=verifier, state=state)
-    await message.answer(
-        t("register_link", lang_of(message.from_user), url=html.escape(url, quote=True))
-    )
-
-
 @router.message(F.text.contains("twojtenis") & F.text.contains("code="))  # look-alikes too
-async def pasted_login(message: Message, store: State) -> None:
+async def pasted_login(
+    message: Message, db, store: State, club_id: str, sport: str, poll_chat_id: int = 0
+) -> None:
     lang = lang_of(message.from_user)
     user_id = message.from_user.id
     try:
@@ -180,25 +189,27 @@ async def pasted_login(message: Message, store: State) -> None:
     match = re.search(r"https://app\.twojtenis\.pl\S*", message.text)
     query = parse_qs(urlsplit(match[0]).query) if match else {}
     if not login or query.get("state") != [login["state"]] or "code" not in query:
-        await message.answer(t("register_failed", lang))
+        await message.answer(t("login_failed", lang))
         return
     try:
         token, expires_at = await twojtenis.exchange_code(query["code"][0], login["verifier"])
     except ApiErrorException as e:
         log.warning("code exchange failed: %s %s", e.code, e.message)
-        await message.answer(t("register_failed", lang))
+        await message.answer(t("login_failed", lang))
         return
     store.put_token(user_id, token, expires_at)
     store.delete_login(user_id)
     expires = datetime.fromtimestamp(expires_at, dates.WARSAW)
-    await message.answer(t("register_ok", lang, expires=f"{expires:%d.%m %H:%M}"))
-
-
-@router.message(Command("unreg", "unregister"))
-async def unreg(message: Message, store: State) -> None:
-    store.delete_token(message.from_user.id)
-    store.delete_login(message.from_user.id)
-    await message.answer(t("unreg_ok", lang_of(message.from_user)))
+    await message.answer(t("login_ok", lang, expires=f"{expires:%d.%m %H:%M}"))
+    # the pasted message stands in for the command's: same user, same chat
+    name, _, args = login.get("command", "").partition(" ")
+    command = CommandObject(command=name, args=args or None)
+    if name == "list":
+        await list_bookings(message, db, store)
+    elif name == "book":
+        await book(message, command, store, club_id, sport, poll_chat_id)
+    elif name == "delete":
+        await delete(message, command, db, store)
 
 
 async def _signed_up(db, found: list[dict]) -> dict[str, int]:
@@ -217,12 +228,12 @@ async def _signed_up(db, found: list[dict]) -> dict[str, int]:
 @router.message(Command("list"))
 async def list_bookings(message: Message, db, store: State) -> None:
     lang, user_id = lang_of(message.from_user), message.from_user.id
-    if not (token := await _token(message, store, user_id)):
+    if not (token := await _token(message, store, "list")):
         return
     try:
         found = await _bookings(token)
     except ApiErrorException as e:
-        await _failed(message, store, user_id, lang, e)
+        await _failed(message, store, message.from_user, e, "list")
         return
     today = now().date()
     try:  # cancelled elsewhere: drop the 🏸. From tomorrow, in case today's past ones are omitted
@@ -260,7 +271,8 @@ async def book(
     poll_chat_id: int = 0,
 ) -> None:
     lang, user_id = lang_of(message.from_user), message.from_user.id
-    if not await _token(message, store, user_id):
+    line = f"book {command.args or ''}".strip()
+    if not await _token(message, store, line):
         return
     if not (parsed := parse_booking(command.args or "", now())):
         await message.answer(t("book_usage", lang))
@@ -269,7 +281,7 @@ async def book(
     try:
         schedule = await twojtenis.schedule_fetcher(club_id)(day)  # live: the cache lags by 30 min
     except ApiErrorException as e:
-        await _failed(message, store, user_id, lang, e)
+        await _failed(message, store, message.from_user, e, line)
         return
     by_name = {c["location_name"]: c for c in schedule["data"]["availability"]}
     hours, courts = int((end.hour * 60 + end.minute - start.hour * 60 - start.minute) / 30), []
@@ -314,15 +326,17 @@ async def book(
 @router.message(Command("delete"))
 async def delete(message: Message, command: CommandObject, db, store: State) -> None:
     lang, user_id = lang_of(message.from_user), message.from_user.id
-    if not (token := await _token(message, store, user_id)):
+    wanted = (command.args or "").strip()
+    line = f"delete {wanted}".strip()
+    if not (token := await _token(message, store, line)):
         return
-    if not (wanted := (command.args or "").strip()):
+    if not wanted:
         await message.answer(t("delete_usage", lang))
         return
     try:
         found = next((b for b in await _bookings(token) if b["id"] == wanted), None)
     except ApiErrorException as e:
-        await _failed(message, store, user_id, lang, e)
+        await _failed(message, store, message.from_user, e, line)
         return
     if not found:
         await message.answer(t("delete_not_found", lang, id=html.escape(wanted[:50])))
@@ -441,13 +455,13 @@ async def confirmation(callback: CallbackQuery, db, store: State) -> None:
     extra = {"store": store}
     if pending["command"] in NEEDS_TOKEN:
         if not (token := store.get_token(user_id)):
-            await message.answer(t("not_registered", lang))
+            await ask_login(message, store, callback.from_user)  # nothing is rerun after a ✅
             return
         extra["token"] = token
     try:
         await run(message, db, user_id, pending["payload"], lang, **extra)
     except ApiErrorException as e:
-        await _failed(message, store, user_id, lang, e)
+        await _failed(message, store, callback.from_user, e)
     except Exception:
         # a TwojTenis request may have gone through: never "try again" for those
         key = "twojtenis_unavailable" if pending["command"] in NEEDS_TOKEN else "generic_error"

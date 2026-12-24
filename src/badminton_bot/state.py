@@ -65,7 +65,7 @@ class State:
         return {**old, "payload": json.loads(old["payload"])}
 
     def put_login(self, user_id: int, *, verifier: str, state: str, command: str = "") -> None:
-        """`command` waits for this login and runs after it; the newest login replaces older ones."""
+        """`command` runs after this login; the newest login replaces older ones."""
         self._put(
             f"login#{user_id}",
             int(time.time()) + PENDING_TTL,
