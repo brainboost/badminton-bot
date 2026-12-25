@@ -24,7 +24,7 @@ It is a Python rewrite of an earlier n8n workflow.
 | **Ask anything about badminton** | Write normally. In groups, mention the bot or reply to it. It searches the club's documents and answers **in your language** (EN / PL / RU), naming the document and edition. |
 | **Memory (opt-in)** | `/memory` shows what is stored, `/forgetme` erases it. With consent the bot keeps today's chat, your preferred name, your level (1–5) and recent commands. |
 | **Weekly attendance poll** | Posted Sunday 20:00 for Saturday's game. On Friday 12:00 it closes the poll and DMs the admins the head-count and a court recommendation (enough courts, book one more, or consider cancelling). It never books or cancels anything itself. |
-| **Court bookings** | `/register` connects your TwojTenis account (you log in in your own browser; the token lasts 24 h), then `/book fri 18:00-20:00 1 2`, `/list` (with how many players are signed up) and `/delete <id>`. Every change waits for your ✅. |
+| **Court bookings** | `/book fri 18:00-20:00 1 2`, `/list` (with how many players are signed up) and `/delete <id>`. When a command needs your TwojTenis account, the bot sends a login button (you log in in your own browser; the token lasts 24 h) and then carries on with that command. Every change waits for your ✅. |
 | **Signing up for games** | After `/book` the bot offers to post a poll in the group. It closes about 30 min before TwojTenis stops allowing cancellations, signs everyone who voted yes up, and DMs the organizer the head-count and a court recommendation. Anyone else uses `/play 12.12 19:00 @anna` (date, time, court or organizer; ✅ to confirm) and `/noshow` to withdraw. |
 | **Admin tools** | `/rag list` lists ingested documents, newest first, paginated (admins only). |
 
@@ -166,7 +166,7 @@ uv run scripts/rag_recall.py --profile <aws-profile>  # retrieval quality, no LL
 | `src/badminton_bot/rag/` | extract, chunk, ingest, retrieve, evals |
 | `src/badminton_bot/polls.py`, `handlers.py` | weekly poll and Lambda entry points |
 | `src/badminton_bot/schedule.py`, `show.py`, `twojtenis.py` | court availability |
-| `src/badminton_bot/reservations.py` | `/register /unreg /list /book /delete`, the ✅/❌ confirmation |
+| `src/badminton_bot/reservations.py` | `/list /book /delete`, TwojTenis login on demand, the ✅/❌ confirmation |
 | `src/badminton_bot/play.py`, `booking_polls.py`, `poll_close.py` | `/play`, `/noshow`, the group poll after `/book` and its close job |
 | `src/badminton_bot/clubs.py` | known clubs; default club and sport |
 | `src/badminton_bot/locales/` | EN / PL / RU texts |

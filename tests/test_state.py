@@ -56,3 +56,10 @@ def test_login_roundtrip(state):
     assert (login["verifier"], login["state"]) == ("v", "s")
     state.delete_login(7)
     assert state.get_login(7) is None
+
+
+def test_newest_login_and_its_command_win(state):
+    state.put_login(7, verifier="v1", state="s1", command="list")
+    state.put_login(7, verifier="v2", state="s2", command="book fri 18-20 1")
+    login = state.get_login(7)
+    assert (login["state"], login["command"]) == ("s2", "book fri 18-20 1")

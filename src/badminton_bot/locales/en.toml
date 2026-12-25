@@ -3,8 +3,6 @@ I help our badminton group at Błonia Sport (Kraków): court availability and bo
 Send /help to see what I can do."""
 help = """<b>Commands</b>
 /show [date] — court availability (today, tomorrow, Friday, 25.10, 2026-10-25)
-/register — connect your TwojTenis account (needed for bookings)
-/unreg — disconnect TwojTenis and delete the stored token
 /list — your court bookings
 /book — book courts: /book fri 18:00-20:00 1 2
 /delete — cancel a booking: /delete &lt;id from /list&gt;
@@ -25,15 +23,16 @@ show_updated = "<i>Updated {time}</i>"
 show_empty = "📭 No schedule data for {date}. I keep a week ahead."
 show_ambiguous = "📅 Which date do you mean?"
 show_bad_date = "🤔 I can't read the date \"{arg}\". Try: today, tomorrow, Friday, 25.10 or 2026-10-25."
-register_link = """🔐 <b>Connect TwojTenis</b>
-1. Open <a href="{url}">this login link</a> and log in to TwojTenis (if you are already logged in, it opens TwojTenis right away).
-2. You land on the TwojTenis home page (ignore its ZALOGUJ button). Copy its address (in Telegram's browser: ⋮ → Copy link).
-3. Paste it here within 15 minutes.
+login_ask = """🔐 <b>Log in to TwojTenis to continue</b>
+1. Tap the button and log in.
+2. The TwojTenis home page opens. It looks logged out: that's fine, don't tap ZALOGUJ. Copy its full address (menu → Copy link).
+3. Come back and paste it here within 15 minutes.
 
-<i>Privacy: I store only a TwojTenis access token, use it for at most 24 hours and only to manage your court bookings; the expired copy is removed automatically within a few days. No password is stored. /unreg deletes it at once.</i>"""
-register_ok = "✅ TwojTenis connected until {expires}. After that, run /register again."
-register_failed = "❌ Couldn't connect TwojTenis. Paste the whole address, not just the code. The link may also have expired or been used: run /register for a new one."
-unreg_ok = "🗑 Your TwojTenis token was deleted."
+<i>Privacy: I keep only an access token, for at most 24 hours, to manage your court bookings. Never your password. /forgetme erases it with everything else.</i>"""
+btn_login = "🔐 Log in"
+login_resend = "Then send your command again."
+login_ok = "✅ TwojTenis connected until {expires}."
+login_failed = "❌ Couldn't connect TwojTenis. Paste the whole address, not just the code. The link may also have expired or been used: send your command again for a new one."
 consent_ask = """🧠 Shall I keep your conversation memory?
 With it I remember today's chat (or our last 5 messages), your recent commands, how you like to be called, your level and your bookings, so I can help you better.
 You can see it with /memory and erase it any time with /forgetme."""
@@ -52,7 +51,6 @@ Saved messages and commands: {count}
 /forgetme erases all of it."""
 memory_off = "🧠 I don't keep any memory for you."
 forgot = "🗑 Done: your history, name, level, TwojTenis connection and booking records are erased, and memory is off. Courts booked at TwojTenis stay booked."
-not_registered = "🔐 TwojTenis is not connected (a connection lasts 24 hours). Send /register."
 list_title = "<b>📋 Your bookings, next 90 days</b>"
 list_footer = "<i>To cancel one: /delete &lt;id&gt;</i>"
 list_empty = "📭 No bookings in the next 90 days."

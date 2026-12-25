@@ -64,9 +64,14 @@ class State:
             return None
         return {**old, "payload": json.loads(old["payload"])}
 
-    def put_login(self, user_id: int, *, verifier: str, state: str) -> None:
+    def put_login(self, user_id: int, *, verifier: str, state: str, command: str = "") -> None:
+        """`command` runs after this login; the newest login replaces older ones."""
         self._put(
-            f"login#{user_id}", int(time.time()) + PENDING_TTL, verifier=verifier, state=state
+            f"login#{user_id}",
+            int(time.time()) + PENDING_TTL,
+            verifier=verifier,
+            state=state,
+            command=command,
         )
 
     def get_login(self, user_id: int) -> dict | None:

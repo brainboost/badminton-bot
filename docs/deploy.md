@@ -73,11 +73,12 @@ Confirm the SNS subscription email once. Alarms: 3+ failed refreshes in an hour;
 webhook or poll-job error. Note the `WebhookUrl` output.
 
 ## Court reservations
-`/register /unreg /list /book /delete` need the `BotState` DynamoDB table, created by the stack
-(the worker gets `TABLE_NAME`). No SSM parameters. Each user runs `/register` in a private chat and
-logs in to TwojTenis in their own browser; the token lasts 24 h. Local polling needs
-`TABLE_NAME=<table>` and AWS credentials. Design:
-`docs/superpowers/specs/2026-12-05-reservations-design.md`.
+`/list /book /delete` need the `BotState` DynamoDB table, created by the stack
+(the worker gets `TABLE_NAME`). No SSM parameters. In a private chat, a command that needs a
+TwojTenis login sends a login button and resumes after the user pastes back the address; the token
+lasts 24 h. Local polling needs `TABLE_NAME=<table>` and AWS credentials. Designs:
+`docs/superpowers/specs/2026-12-05-reservations-design.md`,
+`docs/superpowers/specs/2026-12-24-login-on-demand-design.md`.
 
 ## Booking polls
 After a successful `/book` the bot offers the organizer a poll in the group (`poll_chat_id`
