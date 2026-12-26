@@ -1,4 +1,7 @@
-"""Build build/lambda: our package + Linux x86_64 wheels for Python 3.13 (Lambda has boto3)."""
+"""Build build/lambda: our package + Linux x86_64 wheels for Python 3.13 (Lambda has boto3).
+
+Versions come from uv.lock, the ones the tests ran against.
+"""
 
 import shutil
 import subprocess
@@ -6,6 +9,13 @@ from pathlib import Path
 
 OUT = Path("build/lambda")
 
+# --locked: fail if uv.lock is out of date with pyproject.toml
+locked = subprocess.run(
+    ["uv", "export", "--locked", "--no-dev", "--no-emit-project", "--no-hashes", "--quiet"],
+    check=True,
+    capture_output=True,
+    text=True,
+).stdout
 shutil.rmtree(OUT, ignore_errors=True)
 subprocess.run(
     [
@@ -18,9 +28,14 @@ subprocess.run(
         "3.13",
         "--python-platform",
         "x86_64-manylinux_2_28",
+        "--no-deps",  # the lock already lists every dependency
+        "--requirements",
+        "-",
         ".",
     ],
     check=True,
+    input=locked,
+    text=True,
 )
 for name in ("boto3", "botocore", "s3transfer"):
     shutil.rmtree(OUT / name, ignore_errors=True)
